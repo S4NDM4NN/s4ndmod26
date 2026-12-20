@@ -484,6 +484,12 @@ function shotsTable(rows) {
 }
 
 function render(g) {
+  // The server starts a new game (replay) for each round of a stopwatch map: when the round asked for lives in the other one,
+  // go there, so the feed, fights and 3D replay below are that round's.
+  if (g.match && g.match !== match && /^[A-Za-z0-9_-]{1,80}$/.test(g.match)) {
+    location.replace('?r=' + encodeURIComponent(g.match) + '&round=' + (g.round || 1));
+    return;
+  }
   const players = g.players || [];
   players.forEach(p => { if (p.name_raw) rawByName[p.name] = p.name_raw; });
   document.title = g.map + ' stats — S4NDMoD26';
@@ -505,10 +511,13 @@ function render(g) {
   let roundsRow = '';
   if (stopwatch) {
     let links = '';
+    const where = g.round_matches || {};
     for (let r = 1; r <= total; r++) {
-      const played = r <= (g.rounds || 1);
-      links += '<a class="' + (r === round ? 'on' : played ? '' : 'off') + '" href="?r=' + encodeURIComponent(match) + '&amp;round=' + r + '"' +
-        (r === round ? ' aria-current="true"' : '') + (played ? '' : ' aria-disabled="true" title="Not played yet"') + '>Round ' + r + '</a>';
+      // a round is a link when its stats exist: in this game, or in the other game of the same map (round_matches)
+      const m = where[r] || '';
+      links += m
+        ? '<a class="' + (r === round ? 'on' : '') + '" href="?r=' + encodeURIComponent(m) + '&amp;round=' + r + '"' + (r === round ? ' aria-current="true"' : '') + '>Round ' + r + '</a>'
+        : '<a class="off" aria-disabled="true" title="' + (r <= (g.rounds || 1) ? 'No stats were recorded for this round' : 'Not played yet') + '">Round ' + r + '</a>';
     }
     roundsRow = '<div class="rounds"><div class="seg" role="group" aria-label="Round">' + links + '</div><small>The teams swap sides between rounds, so each is shown on its own.</small></div>';
   }

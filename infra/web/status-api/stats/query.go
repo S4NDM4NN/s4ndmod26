@@ -91,18 +91,20 @@ type Rival struct {
 
 // GameStats is everything the per-game stats page shows.
 type GameStats struct {
-	Match        string        `json:"match"`
-	Map          string        `json:"map"`
-	StartedAt    *time.Time    `json:"started_at,omitempty"`
-	Rounds       int           `json:"rounds"`           // rounds played so far (a stopwatch game has two)
-	Round        int           `json:"round,omitempty"`  // the one round these numbers are for; 0 when they add every round together
-	Winner       string        `json:"winner,omitempty"` // the winner of the round shown (the last round's when every round is added), when the server named one
-	RoundWinners []RoundWinner `json:"round_winners,omitempty"`
-	Players      []PlayerStats `json:"players"`
-	Awards       []Award       `json:"awards"`
-	Shame        []Award       `json:"shame"`
-	TopShots     []TopShot     `json:"topshots"`
-	BottomShots  []TopShot     `json:"bottomshots"`
+	Match        string         `json:"match"`
+	Map          string         `json:"map"`
+	StartedAt    *time.Time     `json:"started_at,omitempty"`
+	Rounds       int            `json:"rounds"`           // rounds played so far (a stopwatch game has two)
+	Round        int            `json:"round,omitempty"`  // the one round these numbers are for; 0 when they add every round together
+	Winner       string         `json:"winner,omitempty"` // the winner of the round shown (the last round's when every round is added), when the server named one
+	RoundWinners []RoundWinner  `json:"round_winners,omitempty"`
+	RoundMatches map[int]string `json:"round_matches,omitempty"` // round -> the game (match name) that holds it, when the rounds are in separate games
+	localRound   int            // Round counted from the first round of the game that holds it (for the event feed)
+	Players      []PlayerStats  `json:"players"`
+	Awards       []Award        `json:"awards"`
+	Shame        []Award        `json:"shame"`
+	TopShots     []TopShot      `json:"topshots"`
+	BottomShots  []TopShot      `json:"bottomshots"`
 }
 
 // ErrNoGame is returned for a match nothing has been ingested for.
@@ -117,27 +119,60 @@ func (s *Store) Game(ctx context.Context, match string) (*GameStats, error) {
 // not mixed.  round 0 adds every round together; a negative round means the first one played.
 func (s *Store) GameRound(ctx context.Context, match string, round int) (*GameStats, error) {
 	g := &GameStats{Match: match}
-	var gid int64
-	err := s.pool.QueryRow(ctx, `SELECT id, map, started_at FROM games WHERE match = $1`, match).Scan(&gid, &g.Map, &g.StartedAt)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, ErrNoGame
-	}
+	own, err := s.loadRoundGame(ctx, match)
 	if err != nil {
 		return nil, err
 	}
-	var first, last int
-	if err := s.pool.QueryRow(ctx, `SELECT coalesce(min(round), 1), coalesce(max(round), 1) FROM game_players WHERE game_id = $1`, gid).Scan(&first, &last); err != nil {
+	// The server starts a new replay (so a new stats file and game) for each round of a stopwatch map: round 2 is a game of its
+	// own that only holds round 2.  Pair it with round 1's game so the page can step between the two.
+	partner, err := s.stopwatchPartner(ctx, own)
+	if err != nil {
 		return nil, err
 	}
+	owners := map[int]*roundGame{}
+	for _, rg := range []*roundGame{partner, own} { // (own last: it wins should both claim a round)
+		if rg == nil {
+			continue
+		}
+		for r := rg.first; r <= rg.last; r++ {
+			owners[r] = rg
+		}
+	}
+	first, last := own.first, own.last
+	for r := range owners {
+		if r < first {
+			first = r
+		}
+		if r > last {
+			last = r
+		}
+	}
 	g.Rounds = last
+	{
+		g.RoundMatches = map[int]string{}
+		for r, rg := range owners {
+			g.RoundMatches[r] = rg.match
+		}
+	}
 	if round < 0 {
-		round = first
+		round = own.first // the first round of the game that was asked for
 	}
 	if round > last {
 		round = last
 	}
 	if round > 0 {
 		g.Round = round
+	}
+	// the game that holds the round asked for (round 0 adds up the requested game's own rounds)
+	cur := own
+	if rg := owners[round]; round > 0 && rg != nil {
+		cur = rg
+	}
+	gid := cur.id
+	g.Match, g.Map, g.StartedAt = cur.match, cur.mapName, cur.startedAt
+	g.localRound = 0
+	if round > 0 {
+		g.localRound = round - cur.first + 1
 	}
 
 	rows, err := s.pool.Query(ctx, `
@@ -215,10 +250,10 @@ func (s *Store) GameRound(ctx context.Context, match string, round int) (*GameSt
 	if err := s.loadRivals(ctx, gid, g.Round, g.Players); err != nil {
 		return nil, err
 	}
-	if err := s.loadObjectives(ctx, gid, g.Round, g.Players); err != nil {
+	if err := s.loadObjectives(ctx, gid, g.localRound, g.Players); err != nil {
 		return nil, err
 	}
-	if err := s.loadWinners(ctx, gid, g); err != nil {
+	if err := s.loadWinners(ctx, g, own, partner); err != nil {
 		return nil, err
 	}
 
@@ -420,7 +455,26 @@ func (s *Store) loadObjectives(ctx context.Context, gid int64, round int, player
 
 // loadWinners fills in who won each round and the game.  The game's winner is the last round that has one: in a stopwatch game the
 // second round settles it, otherwise there is only one.
-func (s *Store) loadWinners(ctx context.Context, gid int64, g *GameStats) error {
+func (s *Store) loadWinners(ctx context.Context, g *GameStats, games ...*roundGame) error {
+	for _, rg := range games {
+		if rg == nil {
+			continue
+		}
+		if err := s.loadWinnersOf(ctx, rg.id, g); err != nil {
+			return err
+		}
+	}
+	sort.Slice(g.RoundWinners, func(a, b int) bool { return g.RoundWinners[a].Round < g.RoundWinners[b].Round })
+	g.Winner = ""
+	for _, r := range g.RoundWinners {
+		if g.Round == 0 || g.Round == r.Round {
+			g.Winner = r.Winner
+		}
+	}
+	return nil
+}
+
+func (s *Store) loadWinnersOf(ctx context.Context, gid int64, g *GameStats) error {
 	rows, err := s.pool.Query(ctx, `SELECT round, winner FROM game_rounds WHERE game_id = $1 ORDER BY round`, gid)
 	if err != nil {
 		return err
@@ -431,10 +485,77 @@ func (s *Store) loadWinners(ctx context.Context, gid int64, g *GameStats) error 
 		if err := rows.Scan(&r.Round, &r.Winner); err != nil {
 			return err
 		}
-		g.RoundWinners = append(g.RoundWinners, r)
-		if g.Round == 0 || g.Round == r.Round {
-			g.Winner = r.Winner
+		dup := false
+		for _, o := range g.RoundWinners {
+			dup = dup || o.Round == r.Round
+		}
+		if !dup {
+			g.RoundWinners = append(g.RoundWinners, r)
 		}
 	}
 	return rows.Err()
+}
+
+// roundGame is one stored game with the rounds it holds.
+type roundGame struct {
+	id          int64
+	match       string
+	mapName     string
+	startedAt   *time.Time
+	serverID    string
+	first, last int
+}
+
+func (s *Store) loadRoundGame(ctx context.Context, match string) (*roundGame, error) {
+	rg := &roundGame{match: match}
+	err := s.pool.QueryRow(ctx, `
+		SELECT g.id, g.map, g.started_at, g.server_id,
+		       coalesce((SELECT min(round) FROM game_players WHERE game_id = g.id), 1),
+		       coalesce((SELECT max(round) FROM game_players WHERE game_id = g.id), 1)
+		FROM games g WHERE g.match = $1`, match).Scan(&rg.id, &rg.mapName, &rg.startedAt, &rg.serverID, &rg.first, &rg.last)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNoGame
+	}
+	return rg, err
+}
+
+// stopwatchWindow is how far apart a stopwatch map's two games can start: a round lasts at most its time limit, then comes the
+// intermission and the map load.
+const stopwatchWindow = "90 minutes"
+
+// stopwatchPartner finds the other half of a stopwatch map: for a game that holds only round 1, the next game on the same server
+// and map that starts at round 2 (with no other round-1 game in between); for one that starts at round 2, the latest round-1 game
+// before it.  nil when there is none (a game that holds both rounds, or a round whose other half was never recorded).
+func (s *Store) stopwatchPartner(ctx context.Context, own *roundGame) (*roundGame, error) {
+	if own.startedAt == nil || own.last > 2 || own.first == own.last && own.first > 2 {
+		return nil, nil
+	}
+	var match string
+	var err error
+	switch {
+	case own.first == 1 && own.last == 1:
+		err = s.pool.QueryRow(ctx, `
+			SELECT g.match FROM games g
+			WHERE g.server_id = $1 AND g.map = $2 AND g.id <> $3 AND g.started_at > $4 AND g.started_at <= $4 + $5::interval
+			  AND (SELECT min(round) FROM game_players WHERE game_id = g.id) = 2
+			  AND NOT EXISTS (SELECT 1 FROM games m
+			      WHERE m.server_id = $1 AND m.map = $2 AND m.id <> $3 AND m.started_at > $4 AND m.started_at < g.started_at
+			        AND (SELECT max(round) FROM game_players WHERE game_id = m.id) = 1)
+			ORDER BY g.started_at LIMIT 1`, own.serverID, own.mapName, own.id, own.startedAt, stopwatchWindow).Scan(&match)
+	case own.first == 2:
+		err = s.pool.QueryRow(ctx, `
+			SELECT g.match FROM games g
+			WHERE g.server_id = $1 AND g.map = $2 AND g.id <> $3 AND g.started_at < $4 AND g.started_at >= $4 - $5::interval
+			  AND (SELECT max(round) FROM game_players WHERE game_id = g.id) = 1
+			ORDER BY g.started_at DESC LIMIT 1`, own.serverID, own.mapName, own.id, own.startedAt, stopwatchWindow).Scan(&match)
+	default:
+		return nil, nil
+	}
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return s.loadRoundGame(ctx, match)
 }

@@ -1262,7 +1262,6 @@ void G_InitGame( int levelTime, int randomSeed, int restart ) {
 	srand( randomSeed );
 
 	G_RegisterCvars();
-	level.statsRound = g_currentRound.integer;
 
 	ReadAwards();
 
@@ -1293,6 +1292,7 @@ void G_InitGame( int levelTime, int randomSeed, int restart ) {
 
 	// set some level globals
 	memset( &level, 0, sizeof( level ) );
+	level.statsRound = g_currentRound.integer;     // after the memset: 0 = stopwatch round 1, 1 = round 2
 	G_ReplayInit();
 	level.time = levelTime;
 	level.startTime = levelTime;

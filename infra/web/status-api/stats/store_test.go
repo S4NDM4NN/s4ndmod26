@@ -419,3 +419,44 @@ func TestGameRound(t *testing.T) {
 		t.Errorf("round 0 adds the rounds together: %+v", ann(all))
 	}
 }
+
+// The server starts a new replay (and so a new stats file) for each round of a stopwatch map, so round 2 is a game of its own.  The two
+// are paired: either page offers both rounds, each served from the game that holds it.
+func TestStopwatchRoundsInSeparateGames(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	dir := t.TempDir()
+	const r1, r2, other = "replays_20261017_010000", "replays_20261017_012500", "replays_20261017_030000"
+	as := func(m, c string) string {
+		return strings.ReplaceAll(c, `"match":"replays_20261017_012254"`, `"match":"`+m+`"`)
+	}
+	writeStats(t, dir, r1+".jsonl", as(r1, line("round_end", 1, 3, "Ann", "axis", 4, 2, 30, `"Luger":[5,10,1,0,0]`)))
+	writeStats(t, dir, r2+".jsonl", as(r2, line("round_end", 2, 3, "Ann", "allies", 6, 1, 55, `"MP-40":[30,70,5,0,1]`)))
+	writeStats(t, dir, other+".jsonl", as(other, line("round_end", 1, 3, "Ann", "axis", 9, 1, 90, `"Luger":[5,10,1,0,0]`))) // a later game of its own
+	for _, m := range []string{r1, r2, other} {
+		if _, err := s.IngestFile(ctx, dir, m+".jsonl"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct {
+		match string
+		round int
+		want  string
+		kills int
+	}{{r1, -1, r1, 4}, {r1, 2, r2, 6}, {r2, -1, r2, 6}, {r2, 1, r1, 4}} {
+		g, err := s.GameRound(ctx, c.match, c.round)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if g.Rounds != 2 || g.Match != c.want || g.RoundMatches[1] != r1 || g.RoundMatches[2] != r2 || len(g.Players) != 1 || g.Players[0].Kills != c.kills {
+			t.Errorf("%s round %d: rounds=%d match=%s matches=%v players=%+v", c.match, c.round, g.Rounds, g.Match, g.RoundMatches, g.Players)
+		}
+	}
+	g, err := s.GameRound(ctx, other, -1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g.Rounds != 1 || len(g.RoundMatches) != 1 {
+		t.Errorf("an unrelated game must not be paired: rounds=%d %v", g.Rounds, g.RoundMatches)
+	}
+}

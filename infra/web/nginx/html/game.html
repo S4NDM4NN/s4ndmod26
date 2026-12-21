@@ -504,6 +504,7 @@ function render(g) {
   const round = g.round || 1;
   if (stopwatch) chips.push('<span class="pill"><b>Round ' + round + '</b> of ' + total + '</span>');
   chips.push('<span class="pill"><b>' + players.length + '</b> players</span>');
+  if (stopwatch && g.time_ms > 0) chips.push('<span class="pill">' + (round > 1 ? 'Time to beat' : 'Time set') + ' <b>' + fmtClock(g.time_ms) + '</b></span>');
   if (g.winner) {
     const name = g.winner === 'axis' ? 'Axis' : 'Allies';
     chips.push('<span class="pill won-' + g.winner + '"><b>' + name + '</b> won' + (stopwatch ? ' round ' + round : '') + '</span>');

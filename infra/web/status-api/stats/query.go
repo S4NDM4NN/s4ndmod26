@@ -98,6 +98,7 @@ type GameStats struct {
 	Round        int            `json:"round,omitempty"`  // the one round these numbers are for; 0 when they add every round together
 	Winner       string         `json:"winner,omitempty"` // the winner of the round shown (the last round's when every round is added), when the server named one
 	RoundWinners []RoundWinner  `json:"round_winners,omitempty"`
+	TimeMs       int            `json:"time_ms,omitempty"`       // stopwatch: the time round 1 set / round 2 has to beat (ms), for the round shown
 	RoundMatches map[int]string `json:"round_matches,omitempty"` // round -> the game (match name) that holds it, when the rounds are in separate games
 	localRound   int            // Round counted from the first round of the game that holds it (for the event feed)
 	Players      []PlayerStats  `json:"players"`
@@ -475,15 +476,22 @@ func (s *Store) loadWinners(ctx context.Context, g *GameStats, games ...*roundGa
 }
 
 func (s *Store) loadWinnersOf(ctx context.Context, gid int64, g *GameStats) error {
-	rows, err := s.pool.Query(ctx, `SELECT round, winner FROM game_rounds WHERE game_id = $1 ORDER BY round`, gid)
+	rows, err := s.pool.Query(ctx, `SELECT round, winner, time_ms FROM game_rounds WHERE game_id = $1 ORDER BY round`, gid)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var r RoundWinner
-		if err := rows.Scan(&r.Round, &r.Winner); err != nil {
+		var ms int
+		if err := rows.Scan(&r.Round, &r.Winner, &ms); err != nil {
 			return err
+		}
+		if ms > 0 && (g.Round == r.Round || g.TimeMs == 0 && g.Round == 0) {
+			g.TimeMs = ms
+		}
+		if r.Winner == "" { // a round with a time but no winner (a draw)
+			continue
 		}
 		dup := false
 		for _, o := range g.RoundWinners {

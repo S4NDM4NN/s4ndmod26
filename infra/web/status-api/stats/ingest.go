@@ -170,9 +170,9 @@ func (s *Store) Ingest(ctx context.Context, serverID, pool, name string, src Sou
 		if err != nil {
 			return stored, err
 		}
-		if l.Event == "round_end" && l.Winner != "" {
-			if _, err := tx.Exec(ctx, `INSERT INTO game_rounds (game_id, round, winner) VALUES ($1,$2,$3)
-				ON CONFLICT (game_id, round) DO UPDATE SET winner = EXCLUDED.winner`, gid, l.Round, l.Winner); err != nil {
+		if l.Event == "round_end" && (l.Winner != "" || l.TimeMs > 0) {
+			if _, err := tx.Exec(ctx, `INSERT INTO game_rounds (game_id, round, winner, time_ms) VALUES ($1,$2,$3,$4)
+				ON CONFLICT (game_id, round) DO UPDATE SET winner = EXCLUDED.winner, time_ms = EXCLUDED.time_ms`, gid, l.Round, l.Winner, l.TimeMs); err != nil {
 				return stored, err
 			}
 		}

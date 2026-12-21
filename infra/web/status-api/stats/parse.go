@@ -48,6 +48,7 @@ type Line struct {
 	PlayMs         int               `json:"play_ms"`      // time on a team
 	LongestKill    *LongestKill      `json:"longest_kill"` // farthest hitscan kill of the round, null when none
 	Victims        []Victim          `json:"victims"`
+	TimeMs         int               `json:"time_ms"` // stopwatch: the time round 1 set / round 2 has to beat (ms); 0 elsewhere
 	Winner         string            `json:"winner"`  // round_end lines: axis | allies, empty when the round had no winner
 	Weapons        map[string][5]int `json:"weapons"` // name -> hits, attempts, kills, deaths, headshots
 }

@@ -920,6 +920,7 @@ typedef struct {
 	int TotalMsgs;
 
 	int statsRound;                 // g_currentRound when this level started (0 = first stopwatch round)
+	int statsTimeMs;                // stopwatch: the time round 1 set (known when it ends) / the time round 2 has to beat; 0 otherwise
 	int statsWritten;               // the end-of-round stats file lines were written
 	int statsFirstBlood, statsFirstDeath;   // this round already had its first kill / death
 	char statsWinner[8];            // the map script's "winner" when the round ended ("0" axis, "1" allies, "" none)

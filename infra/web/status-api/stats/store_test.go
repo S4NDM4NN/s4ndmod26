@@ -452,11 +452,37 @@ func TestStopwatchRoundsInSeparateGames(t *testing.T) {
 			t.Errorf("%s round %d: rounds=%d match=%s matches=%v players=%+v", c.match, c.round, g.Rounds, g.Match, g.RoundMatches, g.Players)
 		}
 	}
+	if _, err := s.pool.Exec(ctx, `INSERT INTO game_rounds (game_id, round, winner, time_ms) SELECT id, CASE WHEN match = $1 THEN 1 ELSE 2 END, '', 402000 FROM games WHERE match IN ($1, $2)`, r1, r2); err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range []string{r1, r2} {
+		if g, err := s.GameRound(ctx, m, -1); err != nil || g.TimeMs != 402000 || g.Winner != "" || len(g.RoundWinners) != 0 {
+			t.Errorf("%s: time %v winner %q %v %v", m, g.TimeMs, g.Winner, g.RoundWinners, err)
+		}
+	}
 	g, err := s.GameRound(ctx, other, -1)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if g.Rounds != 1 || len(g.RoundMatches) != 1 {
 		t.Errorf("an unrelated game must not be paired: rounds=%d %v", g.Rounds, g.RoundMatches)
+	}
+}
+
+// The time a stopwatch round set rides on the round-end lines, even for a round nobody won.
+func TestRoundTimeIngested(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	dir := t.TempDir()
+	const name = "replays_20261017_012254.jsonl"
+	writeStats(t, dir, name, lineExtra("round_end", 1, 3, "Ann", "axis", `"time_ms":402000,"winner":"allies"`)+lineExtra("round_end", 2, 3, "Ann", "allies", `"time_ms":402000,"winner":""`))
+	if _, err := s.IngestFile(ctx, dir, name); err != nil {
+		t.Fatal(err)
+	}
+	for round, wantWinner := range map[int]string{1: "allies", 2: ""} {
+		g, err := s.GameRound(ctx, "replays_20261017_012254", round)
+		if err != nil || g.TimeMs != 402000 || g.Winner != wantWinner {
+			t.Errorf("round %d: time %d winner %q err %v", round, g.TimeMs, g.Winner, err)
+		}
 	}
 }

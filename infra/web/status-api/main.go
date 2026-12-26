@@ -566,10 +566,24 @@ func startAccounts() *accounts.Handler {
 	if n, err := strconv.Atoi(os.Getenv("ACCOUNTS_MAIL_PER_HOUR")); err == nil && n > 0 {
 		s.MailPerHour = n
 	}
-	if err := s.Migrate(ctx); err != nil {
-		log.Printf("accounts: %v; accounts are off", err)
-		pool.Close()
-		return nil
+	// pgxpool.New is lazy, so the first real connection is Migrate.  When the pod starts together with Postgres (a node restart, a
+	// redeploy of both) the database or its DNS name may not be there yet; wait for it (up to 3 minutes) instead of turning accounts
+	// off for the life of the process.
+	deadline := time.Now().Add(3 * time.Minute)
+	for {
+		mctx, mcancel := context.WithTimeout(context.Background(), 30*time.Second)
+		err := s.Migrate(mctx)
+		mcancel()
+		if err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			log.Printf("accounts: %v; accounts are off", err)
+			pool.Close()
+			return nil
+		}
+		log.Printf("accounts: database not ready, retrying: %v", err)
+		time.Sleep(5 * time.Second)
 	}
 	log.Printf("accounts: on")
 	return &accounts.Handler{S: s, WebhookSecret: os.Getenv("ACCOUNTS_MAIL_WEBHOOK_SECRET")}

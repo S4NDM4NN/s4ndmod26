@@ -37,7 +37,41 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 
 #ifdef __EMSCRIPTEN__
 #include "../sys/wasm_io.h"
+#endif
+#ifdef S4ND_GL4ES
 #include <gl4esinit.h>
+#endif
+#ifdef __ANDROID__
+#include "sdl_xr.h"
+#endif
+
+#ifdef __ANDROID__
+// gl4es can only start once a GLES context is current, so it is started right after SDL creates one
+extern SDL_Window *SDL_window;
+
+static int xrFbW, xrFbH;	// VR: the size of the render targets, once the headset is set up
+
+static void GLimp_Gl4esFBSize( int *w, int *h )
+{
+	if ( xrFbW > 0 ) {
+		*w = xrFbW;
+		*h = xrFbH;
+		return;
+	}
+	SDL_GL_GetDrawableSize( SDL_window, w, h );
+}
+
+static void GLimp_StartGL4es( void )
+{
+	static qboolean started = qfalse;
+	if ( started ) return;
+	started = qtrue;
+	setenv( "LIBGL_NOVBO", "1", 1 );
+	ri.Printf( PRINT_ALL, "Requesting GL4ES start\n" );
+	set_getprocaddress( (void *(*)( const char * ))SDL_GL_GetProcAddress );
+	set_getmainfbsize( GLimp_Gl4esFBSize );
+	initialize_gl4es();
+}
 #endif
 
 #ifdef USE_OPENGLES
@@ -327,7 +361,7 @@ static qboolean GLimp_GetProcAddresses( qboolean fixedFunction ) {
 #ifdef __SDL_NOGETPROCADDR__
 #define GLE( ret, name, ... ) qgl##name = gl#name;
 #else
-#ifdef __EMSCRIPTEN__
+#ifdef S4ND_GL4ES
 #define GLE( ret, name, ... ) qgl##name = (name##proc *) gl4es_GetProcAddress("gl" #name); \
 	if ( qgl##name == NULL ) { \
 		ri.Printf( PRINT_ALL, "ERROR: Missing OpenGL function %s\n", "gl" #name ); \
@@ -339,7 +373,7 @@ static qboolean GLimp_GetProcAddresses( qboolean fixedFunction ) {
 		ri.Printf( PRINT_ALL, "ERROR: Missing OpenGL function %s\n", "gl" #name ); \
 		success = qfalse; \
 	}
-#endif // __EMSCRIPTEN__
+#endif // S4ND_GL4ES
 #endif // __SDL_NOGETPROCADDR__
 
 	// OpenGL 1.0 and OpenGL ES 1.0
@@ -557,7 +591,12 @@ static int GLimp_SetMode(int mode, qboolean fullscreen, qboolean noborder, qbool
 	ri.Printf( PRINT_ALL, " %d %d\n", glConfig.vidWidth, glConfig.vidHeight);
 
 #ifndef __EMSCRIPTEN__
+#ifdef __ANDROID__
+	// the app window is always the whole display; r_mode from the game config is meaningless here
+	if( desktopMode.h > 0 )
+#else
 	if( fullscreen && r_fullscreen->integer == 2 && desktopMode.h > 0 )
+#endif
 	{
 		// Borderless fullscreen: always the desktop's own resolution, whatever
 		// r_mode says, so a stale or too-small mode can't leave the game in a
@@ -754,6 +793,11 @@ static int GLimp_SetMode(int mode, qboolean fullscreen, qboolean noborder, qbool
 #ifdef USE_OPENGLES
 		SDL_GL_SetAttribute( SDL_GL_CONTEXT_MAJOR_VERSION, 1 );
 #endif
+#ifdef __ANDROID__
+		SDL_GL_SetAttribute( SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES );
+		SDL_GL_SetAttribute( SDL_GL_CONTEXT_MAJOR_VERSION, 2 );
+		SDL_GL_SetAttribute( SDL_GL_CONTEXT_MINOR_VERSION, 0 );
+#endif
 
 		SDL_GL_SetAttribute( SDL_GL_RED_SIZE, perChannelColorBits );
 		SDL_GL_SetAttribute( SDL_GL_GREEN_SIZE, perChannelColorBits );
@@ -847,6 +891,9 @@ static int GLimp_SetMode(int mode, qboolean fullscreen, qboolean noborder, qbool
 
 				ri.Printf(PRINT_ALL, "SDL_GL_CreateContext succeeded.\n");
 
+#ifdef __ANDROID__
+				GLimp_StartGL4es();
+#endif
 				if ( GLimp_GetProcAddresses( fixedFunction ) )
 				{
 					renderer = (const char *)qglGetString(GL_RENDERER);
@@ -887,6 +934,9 @@ static int GLimp_SetMode(int mode, qboolean fullscreen, qboolean noborder, qbool
 				continue;
 			}
 
+#ifdef __ANDROID__
+			GLimp_StartGL4es();
+#endif
 			if ( !GLimp_GetProcAddresses( fixedFunction ) )
 			{
 				ri.Printf( PRINT_ALL, "GLimp_GetProcAddresses() failed\n" );
@@ -1127,7 +1177,7 @@ static void GLimp_InitExtensions( qboolean fixedFunction )
 			qglClientActiveTextureARB = NULL;
 			ri.Printf( PRINT_ALL, "...not using GL_ARB_multitexture, < 2 texture units\n" );
 		}
-#elif defined(__EMSCRIPTEN__)
+#elif defined(S4ND_GL4ES)
 		// gl4es-on-WebGL can expose active-texture entry points, but the fixed
 		// function renderer also needs client texture-unit switching and per-unit
 		// texcoord submission. Advertising multitexture without those client-state
@@ -1298,6 +1348,17 @@ void GLimp_Init( qboolean fixedFunction )
 	ri.Error( ERR_FATAL, "GLimp_Init() - could not load OpenGL subsystem" );
 
 success:
+#ifdef __ANDROID__
+	{
+		int xw = 0, xh = 0;
+		if ( XR_Init( &xw, &xh ) ) {
+			// VR: the engine renders at the per-eye size, never to the window
+			xrFbW = glConfig.vidWidth = xw;
+			xrFbH = glConfig.vidHeight = xh;
+			glConfig.windowAspect = (float)xw / (float)xh;
+		}
+	}
+#endif
 #ifdef __EMSCRIPTEN__
 	// Notify frontend that it may need to resize to the new screen resolution
 	wasm_vid_resize();
@@ -1370,8 +1431,14 @@ Responsible for doing a swapbuffers
 */
 void GLimp_EndFrame( void )
 {
-	// don't flip if drawing to front buffer
-	if ( Q_stricmp( r_drawBuffer->string, "GL_FRONT" ) != 0 )
+#ifdef __ANDROID__
+#endif
+	// don't flip if drawing to front buffer (and in VR nothing is shown on the window)
+	if ( Q_stricmp( r_drawBuffer->string, "GL_FRONT" ) != 0
+#ifdef __ANDROID__
+		&& xr_pass == XR_PASS_NONE
+#endif
+		)
 	{
 		SDL_GL_SwapWindow( SDL_window );
 	}

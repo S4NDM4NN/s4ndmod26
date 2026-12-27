@@ -1843,6 +1843,20 @@ sound should only be done on the world model case.
 */
 static qboolean debuggingweapon = qfalse;
 
+/*
+==============
+CG_VRHeld
+
+VR (the engine sets vr_active): the weapon is held in the player's hand, drawn without the first-person arms.
+==============
+*/
+static qboolean CG_VRHeld( void ) {
+	char vr[8];
+
+	trap_Cvar_VariableStringBuffer( "vr_active", vr, sizeof( vr ) );
+	return (qboolean)( vr[0] == '1' );
+}
+
 void CG_AddPlayerWeapon( refEntity_t *parent, playerState_t *ps, centity_t *cent ) {
 
 	refEntity_t gun;
@@ -1858,6 +1872,7 @@ void CG_AddPlayerWeapon( refEntity_t *parent, playerState_t *ps, centity_t *cent
 	qboolean drawpart;
 	int i;
 	qboolean isPlayer;
+	qboolean vrHeld = qfalse;
 
 	// Use the real local client identity here. During follow, cg.snap->ps.clientNum
 	// belongs to the spectated player, which should still render as a world model.
@@ -1931,6 +1946,12 @@ void CG_AddPlayerWeapon( refEntity_t *parent, playerState_t *ps, centity_t *cent
 		}
 	}
 
+	// VR: the weapon without the arms (the third-person model), attached straight to the hand
+	if ( ps && isPlayer && !cg.renderingThirdPerson && CG_VRHeld() && weapon->weaponModel[W_TP_MODEL] ) {
+		gun.hModel = weapon->weaponModel[W_TP_MODEL];
+		vrHeld = qtrue;
+	}
+
 	if ( !gun.hModel ) {
 		if ( debuggingweapon ) {
 			CG_Printf( "returning due to: !gun.hModel\n" );
@@ -1973,6 +1994,11 @@ void CG_AddPlayerWeapon( refEntity_t *parent, playerState_t *ps, centity_t *cent
 
 	if ( ps ) {
 		drawpart = CG_GetPartFramesFromWeap( cent, &gun, parent, W_MAX_PARTS, weapon );   // W_MAX_PARTS specifies this as the primary view model
+		if ( vrHeld ) {
+			// the third-person model has no first-person animation frames
+			gun.frame = gun.oldframe = 0;
+			gun.backlerp = 0;
+		}
 	} else {
 		drawpart = qtrue;
 	}
@@ -1998,7 +2024,7 @@ void CG_AddPlayerWeapon( refEntity_t *parent, playerState_t *ps, centity_t *cent
 	// if a barrel should be attached for third person, add it in the (!ps) section below
 	angles[YAW] = angles[PITCH] = 0;
 
-	if ( ps ) {
+	if ( ps && !vrHeld ) {
 		qboolean spunpart;
 
 		for ( i = W_PART_1; i < W_MAX_PARTS; i++ ) {
@@ -2074,7 +2100,7 @@ void CG_AddPlayerWeapon( refEntity_t *parent, playerState_t *ps, centity_t *cent
 	}
 
 	// add the scope model to the rifle if you've got it
-	if ( isPlayer && !cg.renderingThirdPerson ) {      // (SA) for now just do it on the first person weapons
+	if ( isPlayer && !cg.renderingThirdPerson && !vrHeld ) {      // (SA) for now just do it on the first person weapons
 		if ( weaponNum == WP_MAUSER ) {
 			if ( COM_BitCheck( cg.predictedPlayerState.weapons, WP_SNIPERRIFLE ) ) {
 				barrel.hModel = weapon->modModel[0];
@@ -2115,6 +2141,9 @@ void CG_AddPlayerWeapon( refEntity_t *parent, playerState_t *ps, centity_t *cent
 	if ( ps ) {
 		flash.hModel = weapon->flashModel[W_FP_MODEL];
 	} else {
+		flash.hModel = weapon->flashModel[W_TP_MODEL];
+	}
+	if ( vrHeld && weapon->flashModel[W_TP_MODEL] ) {
 		flash.hModel = weapon->flashModel[W_TP_MODEL];
 	}
 
@@ -2398,6 +2427,15 @@ void CG_AddViewWeapon( playerState_t *ps ) {
 
 		hand.hModel = weapon->handsModel;
 		hand.renderfx = RF_DEPTHHACK | RF_FIRST_PERSON | RF_MINLIGHT;   //----(SA)
+
+		if ( CG_VRHeld() ) {
+			// VR: no arms.  The weapon sits at the view origin (the engine moves it to the controller).
+			VectorCopy( cg.refdef.vieworg, hand.origin );
+			AxisCopy( cg.refdef.viewaxis, hand.axis );
+			hand.hModel = 0;
+			hand.frame = hand.oldframe = 0;
+			hand.backlerp = 0;
+		}
 
 		// add everything onto the hand
 		CG_AddPlayerWeapon( &hand, ps, &cg.predictedPlayerEntity );

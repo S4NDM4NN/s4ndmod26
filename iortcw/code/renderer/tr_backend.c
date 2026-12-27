@@ -382,7 +382,7 @@ static void RB_Hyperspace( void ) {
 	backEnd.isHyperspace = qtrue;
 }
 
-#ifdef __EMSCRIPTEN__
+#ifdef S4ND_GL4ES
 static void RB_ClampViewportForWasm( int *x, int *y, int *w, int *h ) {
 	if ( *x < 0 ) {
 		*w += *x;
@@ -413,7 +413,7 @@ static void SetViewportAndScissor( void ) {
 	int viewportWidth = backEnd.viewParms.viewportWidth;
 	int viewportHeight = backEnd.viewParms.viewportHeight;
 
-#ifdef __EMSCRIPTEN__
+#ifdef S4ND_GL4ES
 	if ( backEnd.refdef.rdflags & RDF_NOWORLDMODEL ) {
 		RB_ClampViewportForWasm( &viewportX, &viewportY, &viewportWidth, &viewportHeight );
 
@@ -443,7 +443,13 @@ to actually render the visible surfaces for this view
 */
 void RB_BeginDrawingView( void ) {
 	int clearBits = 0;
-#ifdef __EMSCRIPTEN__
+#ifdef __ANDROID__
+	// VR: the full-screen 3D view goes to the eye's target (small views inside the HUD stay where they are)
+	if ( backEnd.viewParms.viewportWidth >= glConfig.vidWidth ) {
+		XR_BindTarget( qfalse );
+	}
+#endif
+#ifdef S4ND_GL4ES
 	static int wasmLoggedWorldBegins;
 #endif
 
@@ -559,7 +565,7 @@ void RB_BeginDrawingView( void ) {
 		qglClear( clearBits );
 	}
 
-#ifdef __EMSCRIPTEN__
+#ifdef S4ND_GL4ES
 	if ( !( backEnd.refdef.rdflags & RDF_NOWORLDMODEL ) && wasmLoggedWorldBegins < 6 ) {
 		GLint viewport[4];
 		GLint scissor[4];
@@ -827,7 +833,7 @@ RENDER BACK END FUNCTIONS
 ============================================================================
 */
 
-#ifdef __EMSCRIPTEN__
+#ifdef S4ND_GL4ES
 static void RB_LoadWasm2DProjectionMatrix( void ) {
 	float w = (float)glConfig.vidWidth;
 	float h = (float)glConfig.vidHeight;
@@ -882,7 +888,7 @@ static qboolean RB_WasmDirectStretchPic( const stretchPicCommand_t *cmd ) {
 	vtx[4] = x2; vtx[5] = y2;
 	vtx[6] = x1; vtx[7] = y2;
 
-#ifdef __EMSCRIPTEN__
+#ifdef S4ND_GL4ES
 	// This function only ever draws 2D content; force depth testing off
 	// regardless of the shader's own stateBits. Routed through GL_State()
 	// (not a raw qglDisable) so the engine's glStateBits cache stays in sync
@@ -940,6 +946,9 @@ RB_SetGL2D
 ================
 */
 void    RB_SetGL2D( void ) {
+#ifdef __ANDROID__
+	XR_BindTarget( qtrue );
+#endif
 	backEnd.projection2D = qtrue;
 	backEnd.viewParms.viewportX = 0;
 	backEnd.viewParms.viewportY = 0;
@@ -949,7 +958,7 @@ void    RB_SetGL2D( void ) {
 	// set 2D virtual screen size
 	qglViewport( 0, 0, glConfig.vidWidth, glConfig.vidHeight );
 	qglScissor( 0, 0, glConfig.vidWidth, glConfig.vidHeight );
-#ifdef __EMSCRIPTEN__
+#ifdef S4ND_GL4ES
 	RB_LoadWasm2DProjectionMatrix();
 #else
 	qglMatrixMode( GL_PROJECTION );
@@ -959,7 +968,7 @@ void    RB_SetGL2D( void ) {
 	qglLoadIdentity();
 #endif
 
-#ifdef __EMSCRIPTEN__
+#ifdef S4ND_GL4ES
 	{
 		static int wasmSetGL2DLog;
 		if ( wasmSetGL2DLog < 12 ) {
@@ -1050,7 +1059,7 @@ void RE_StretchRaw( int x, int y, int w, int h, int cols, int rows, const byte *
 	 ( cols - 0.5f ) / cols ,  0.5f / rows,
 	 ( cols - 0.5f ) / cols, ( rows - 0.5f ) / rows,
 	 0.5f / cols, ( rows - 0.5f ) / rows };
-#ifdef __EMSCRIPTEN__
+#ifdef S4ND_GL4ES
 	GLfloat x1 = ( 2.0f * x ) / glConfig.vidWidth - 1.0f;
 	GLfloat y1 = 1.0f - ( 2.0f * y ) / glConfig.vidHeight;
 	GLfloat x2 = ( 2.0f * ( x + w ) ) / glConfig.vidWidth - 1.0f;
@@ -1073,7 +1082,7 @@ void RE_StretchRaw( int x, int y, int w, int h, int cols, int rows, const byte *
 		qglDisableClientState(GL_COLOR_ARRAY);
 	if (!text)
 		qglEnableClientState( GL_TEXTURE_COORD_ARRAY );
-#ifdef __EMSCRIPTEN__
+#ifdef S4ND_GL4ES
 	qglMatrixMode( GL_PROJECTION );
 	qglLoadIdentity();
 	qglMatrixMode( GL_MODELVIEW );
@@ -1163,7 +1172,7 @@ const void *RB_StretchPic( const void *data ) {
 		RB_SetGL2D();
 	}
 
-#ifdef __EMSCRIPTEN__
+#ifdef S4ND_GL4ES
 	{
 		static int wasmRBStretchPicLog;
 		if ( wasmRBStretchPicLog < 20 ) {
@@ -1179,7 +1188,7 @@ const void *RB_StretchPic( const void *data ) {
 	}
 #endif
 
-#ifdef __EMSCRIPTEN__
+#ifdef S4ND_GL4ES
 	if ( RB_WasmDirectStretchPic( cmd ) ) {
 		return (const void *)( cmd + 1 );
 	}
@@ -1456,7 +1465,7 @@ const void  *RB_DrawSurfs( const void *data ) {
 #endif
 	RB_RenderDrawSurfList( cmd->drawSurfs, cmd->numDrawSurfs );
 
-#ifdef __EMSCRIPTEN__
+#ifdef S4ND_GL4ES
 	if ( cmd->refdef.rdflags & RDF_NOWORLDMODEL ) {
 		RB_SetGL2D();
 		{
@@ -1698,7 +1707,7 @@ void RB_ExecuteRenderCommands( const void *data ) {
 	while ( 1 ) {
 		data = PADP(data, sizeof(void *));
 
-#ifdef __EMSCRIPTEN__
+#ifdef S4ND_GL4ES
 		{
 			static int wasmCmdLog;
 			if ( wasmCmdLog < 30 ) {

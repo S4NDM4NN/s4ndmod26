@@ -862,6 +862,15 @@ void R_SetupProjection(viewParms_t *dest, float zProj, qboolean computeFrustum)
 	xmax = zProj * tan(dest->fovX * M_PI / 360.0f);
 	xmin = -xmax;
 
+#ifdef __ANDROID__
+	if ( dest->xrFov ) {
+		xmin = zProj * xr_eye.tanL;
+		xmax = zProj * xr_eye.tanR;
+		ymin = zProj * xr_eye.tanD;
+		ymax = zProj * xr_eye.tanU;
+	}
+#endif
+
 	width = xmax - xmin;
 	height = ymax - ymin;
 	
@@ -880,7 +889,7 @@ void R_SetupProjection(viewParms_t *dest, float zProj, qboolean computeFrustum)
 	dest->projectionMatrix[11] = -1;
 	dest->projectionMatrix[15] = 0;
 
-#ifdef __EMSCRIPTEN__
+#ifdef S4ND_GL4ES
 	if ( dest->unclampedViewportWidth > 0 && dest->unclampedViewportHeight > 0 &&
 		( dest->unclampedViewportX != dest->viewportX ||
 		  dest->unclampedViewportY != dest->viewportY ||
@@ -1749,6 +1758,18 @@ void R_RenderView( viewParms_t *parms ) {
 
 	tr.viewParms = *parms;
 	tr.viewParms.frameSceneNum = tr.frameSceneNum;
+#ifdef __ANDROID__
+	// VR: the main 3D view takes this eye's pose and field of view from the headset
+	if ( xr_pass >= XR_PASS_LEFT && xr_eye.valid && !parms->isPortal && !parms->isMirror &&
+		 parms->viewportWidth == glConfig.vidWidth && parms->viewportHeight == glConfig.vidHeight ) {
+		int i;
+		VectorAdd( tr.viewParms.or.origin, xr_eye.offset, tr.viewParms.or.origin );
+		for ( i = 0; i < 3; i++ ) {
+			VectorCopy( xr_eye.axis[i], tr.viewParms.or.axis[i] );
+		}
+		tr.viewParms.xrFov = qtrue;
+	}
+#endif
 	tr.viewParms.frameCount = tr.frameCount;
 
 	firstDrawSurf = tr.refdef.numDrawSurfs;

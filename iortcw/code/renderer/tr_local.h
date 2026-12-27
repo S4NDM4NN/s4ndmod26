@@ -36,6 +36,9 @@ If you have questions concerning this license or the applicable additional terms
 #include "tr_public.h"
 #include "qgl.h"
 #include "iqm.h"
+#ifdef __ANDROID__
+#include "../sdl/sdl_xr.h"
+#endif
 
 #define GLE(ret, name, ...) extern name##proc * qgl##name;
 QGL_1_1_PROCS;
@@ -558,6 +561,7 @@ typedef struct {
 	vec3_t pvsOrigin;               // may be different than or.origin for portals
 	qboolean isPortal;              // true if this view is through a portal
 	qboolean isMirror;              // the portal is a mirror, invert the face culling
+	qboolean xrFov;                 // VR: this view takes the headset's per-eye field of view
 	int frameSceneNum;              // copied from tr.frameSceneNum
 	int frameCount;                 // copied from tr.frameCount
 	cplane_t portalPlane;           // clip anything behind this if mirroring
@@ -1547,7 +1551,7 @@ void R_ClearFlares( void );
 // on WASM they could only ever be drawn blind (through walls, or from
 // uninitialised data); leave them out there. Coronas are still shown: cgame
 // already traced their visibility (cgvisible).
-#ifdef __EMSCRIPTEN__
+#ifdef S4ND_GL4ES
 #define FLARE_DEPTH_TESTED_VISIBLE qfalse
 #else
 #define FLARE_DEPTH_TESTED_VISIBLE qtrue

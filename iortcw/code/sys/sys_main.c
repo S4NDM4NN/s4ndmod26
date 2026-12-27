@@ -83,6 +83,63 @@ char *Sys_BinaryPath(void)
 	return binaryPath;
 }
 
+#ifdef __ANDROID__
+#include <android/log.h>
+#include <unistd.h>
+#include <dlfcn.h>
+#include <stdio.h>
+#include <sys/stat.h>
+
+static char androidInternal[MAX_OSPATH];
+static char androidExternal[MAX_OSPATH];
+
+const char *Sys_AndroidInternalPath( void ) { return androidInternal; }
+
+/*
+ * Retail paks and the mod pk3 go in the app's shared-storage files dir
+ * (/sdcard/Android/data/<pkg>/files, writable over adb).  The game modules ship in the APK as
+ * lib<name>.so and are copied into <internal>/s4ndmod26/ because the engine finds them as
+ * files in a game directory.
+ */
+static void Sys_AndroidSetup( void )
+{
+	static const char *mods[] = { "cgame.mp.arm64.so", "ui.mp.arm64.so", "qagame.mp.arm64.so" };
+	const char *p;
+	Dl_info info;
+	char dir[MAX_OSPATH], src[MAX_OSPATH], dst[MAX_OSPATH];
+	int i;
+
+	// the controller trigger would otherwise click as soon as it moves the cursor; finger events are handled in sdl_input.c
+	SDL_SetHint( SDL_HINT_TOUCH_MOUSE_EVENTS, "0" );
+	// OpenXR keeps running while the activity is paused (focus changes); do not stall the main thread
+	SDL_SetHint( SDL_HINT_ANDROID_BLOCK_ON_PAUSE, "0" );
+
+	if ( ( p = SDL_AndroidGetInternalStoragePath() ) ) Q_strncpyz( androidInternal, p, sizeof( androidInternal ) );
+	if ( ( p = SDL_AndroidGetExternalStoragePath() ) ) Q_strncpyz( androidExternal, p, sizeof( androidExternal ) );
+	if ( !androidExternal[0] ) Q_strncpyz( androidExternal, androidInternal, sizeof( androidExternal ) );
+
+	if ( !dladdr( (void *)Sys_AndroidSetup, &info ) || !info.dli_fname ) return;
+	Q_strncpyz( dir, info.dli_fname, sizeof( dir ) );
+	if ( ( p = strrchr( dir, '/' ) ) ) dir[p - dir] = 0;
+
+	Com_sprintf( dst, sizeof( dst ), "%s/s4ndmod26", androidInternal );
+	mkdir( dst, 0700 );
+	for ( i = 0; i < 3; i++ ) {
+		FILE *in, *out;
+		char buf[65536];
+		size_t n;
+		Com_sprintf( src, sizeof( src ), "%s/lib%s", dir, mods[i] );
+		Com_sprintf( dst, sizeof( dst ), "%s/s4ndmod26/%s", androidInternal, mods[i] );
+		if ( !( in = fopen( src, "rb" ) ) ) continue;
+		if ( ( out = fopen( dst, "wb" ) ) ) {
+			while ( ( n = fread( buf, 1, sizeof( buf ), in ) ) > 0 ) fwrite( buf, 1, n, out );
+			fclose( out );
+		}
+		fclose( in );
+	}
+}
+#endif
+
 /*
 =================
 Sys_SetDefaultInstallPath
@@ -268,7 +325,7 @@ Sys_InitPIDFile
 */
 void Sys_InitPIDFile( const char *gamedir ) {
 	if( Sys_WritePIDFile( gamedir ) ) {
-#ifndef DEDICATED
+#if !defined(DEDICATED) && !defined(__ANDROID__)
 		char message[1024];
 		char modName[MAX_OSPATH];
 
@@ -316,7 +373,11 @@ static __attribute__ ((noreturn)) void Sys_Exit( int exitCode )
 
 	Sys_PlatformExit( );
 
+#ifdef __ANDROID__
+	_exit( exitCode ); // exit() runs GPU driver atexit handlers that fault
+#else
 	exit( exitCode );
+#endif
 }
 
 /*
@@ -438,6 +499,9 @@ Sys_Print
 */
 void Sys_Print( const char *msg )
 {
+#ifdef __ANDROID__
+	__android_log_write( ANDROID_LOG_INFO, "s4ndmod", msg );
+#endif
 	CON_LogWrite( msg );
 	CON_Print( msg );
 }
@@ -456,9 +520,16 @@ void Sys_Error( const char *error, ... )
 	Q_vsnprintf (string, sizeof(string), error, argptr);
 	va_end (argptr);
 
+#ifdef __ANDROID__
+	__android_log_write( ANDROID_LOG_FATAL, "s4ndmod", string );
+	SDL_ShowSimpleMessageBox( SDL_MESSAGEBOX_ERROR, "S4NDMoD", string, NULL );
+	// exit() runs the GPU driver's atexit handlers, which fault with a live GL context
+	_exit( 3 );
+#else
 	Sys_ErrorDialog( string );
 
 	Sys_Exit( 3 );
+#endif
 }
 
 #if 0
@@ -750,7 +821,12 @@ int main_init( int argc, char **argv )
 
 	Sys_ParseArgs( argc, argv );
 	Sys_SetBinaryPath( Sys_Dirname( argv[ 0 ] ) );
+#ifdef __ANDROID__
+	Sys_AndroidSetup();
+	Sys_SetDefaultInstallPath( androidExternal );
+#else
 	Sys_SetDefaultInstallPath( DEFAULT_BASEDIR );
+#endif
 
 	// Concatenate the command line for passing to Com_Init
 	for( i = 1; i < argc; i++ )

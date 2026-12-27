@@ -29,6 +29,9 @@ If you have questions concerning this license or the applicable additional terms
 // cl_scrn.c -- master for refresh, status bar, console, chat, notify, etc
 
 #include "client.h"
+#ifdef __ANDROID__
+#include "../sdl/sdl_xr.h"
+#endif
 
 qboolean scr_initialized;           // ready to draw
 
@@ -1378,6 +1381,49 @@ void SCR_UpdateScreen( void ) {
 	{
 		// XXX
 		int in_anaglyphMode = Cvar_VariableIntegerValue("r_anaglyphMode");
+#ifdef __ANDROID__
+		XR_Poll();
+		if ( XR_Active() ) {
+			// VR: the world is drawn once per eye (each with its own EndFrame, since the backend has to
+			// run while that eye's target is the one bound); menus and the HUD go to a panel
+			static int xrNest;
+			qboolean world = ( clc.state == CA_ACTIVE && cgvm && !( Key_GetCatcher() & KEYCATCH_UI ) ) ? qtrue : qfalse;
+			int eye;
+
+			if ( xrNest ) {
+				// called from inside a frame (the loading screen while cgame starts): draw onto the panel
+				// of the frame that is already open
+				int outer = xr_pass;
+				XR_PassBegin( XR_PASS_MENU );
+				SCR_DrawScreenField( STEREO_CENTER );
+				re.EndFrame( NULL, NULL );
+				XR_PassEnd();
+				xr_pass = outer;
+				recursive = 1;
+				return;
+			}
+
+			xrNest = 1;
+			XR_FrameBegin( world );
+			if ( world && XR_WorldReady() ) {
+				for ( eye = 0; eye < 2; eye++ ) {
+					XR_PassBegin( XR_PASS_LEFT + eye );
+					SCR_DrawScreenField( STEREO_CENTER );
+					re.EndFrame( NULL, NULL );
+					XR_PassEnd();
+				}
+			} else {
+				XR_PassBegin( XR_PASS_MENU );
+				SCR_DrawScreenField( STEREO_CENTER );
+				re.EndFrame( NULL, NULL );
+				XR_PassEnd();
+			}
+			XR_FrameEnd();
+			xrNest = 0;
+			recursive = 0;
+			return;
+		}
+#endif
 		// if running in stereo, we need to draw the frame twice
 		if ( cls.glconfig.stereoEnabled || in_anaglyphMode) {
 			SCR_DrawScreenField( STEREO_LEFT );

@@ -41,7 +41,7 @@ qboolean    haveClampToEdge = qfalse;
 
 glstate_t glState;
 
-#ifdef __EMSCRIPTEN__
+#ifdef S4ND_GL4ES
 static qboolean gl4esIdle = qtrue;
 #endif
 
@@ -221,7 +221,7 @@ void ( APIENTRY * qglPNTrianglesiATI )( GLenum pname, GLint param );
 void ( APIENTRY * qglPNTrianglesfATI )( GLenum pname, GLfloat param );
 #endif
 
-#ifdef __EMSCRIPTEN__
+#ifdef S4ND_GL4ES
 #include <gl4esinit.h>
 #endif
 
@@ -1305,7 +1305,7 @@ void R_Register( void ) {
 	r_railCoreWidth = ri.Cvar_Get( "r_railCoreWidth", "1", CVAR_ARCHIVE );
 	r_railSegmentLength = ri.Cvar_Get( "r_railSegmentLength", "32", CVAR_ARCHIVE );
 
-#if defined(USE_OPENGLES) || defined(__EMSCRIPTEN__)
+#if defined(USE_OPENGLES) || defined(S4ND_GL4ES)
 	r_primitives = ri.Cvar_Get( "r_primitives", "2", CVAR_ROM ); // Necessary for text to display consistently
 #else
 	r_primitives = ri.Cvar_Get( "r_primitives", "0", CVAR_ARCHIVE );
@@ -1417,7 +1417,7 @@ void R_Init( void ) {
 
 	ri.Printf( PRINT_ALL, "----- R_Init -----\n" );
 
-#ifdef __EMSCRIPTEN__
+#if defined(S4ND_GL4ES) && !defined(__ANDROID__)
 	ri.Printf( PRINT_DEVELOPER, "WASM R_Init BUILD:" __DATE__ " " __TIME__ "\n" );
 	if (gl4esIdle) {
 		setenv( "LIBGL_NOVBO", "1", 1 );

@@ -30,7 +30,7 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "tr_local.h"
 
-#ifdef __EMSCRIPTEN__
+#ifdef S4ND_GL4ES
 static void R_LoadWasm2DProjectionMatrix( void ) {
 	float w = (float)glConfig.vidWidth;
 	float h = (float)glConfig.vidHeight;
@@ -216,7 +216,7 @@ without compiled vertex arrays.
 ==================
 */
 void R_DrawElements( int numIndexes, const glIndex_t *indexes ) {
-#ifdef __EMSCRIPTEN__
+#ifdef S4ND_GL4ES
 	// Reload matrices immediately before draw — gl4es can defer fixed-function
 	// matrix application until draw time. For 3D we reload the current modelview.
 	// For 2D we must also re-assert the ortho projection at draw time, otherwise
@@ -354,7 +354,7 @@ static void DrawTris( shaderCommands_t *input ) {
 	qglVertexPointer( 3, GL_FLOAT, 16, input->xyz ); // padded for SIMD
 
 	if ( qglLockArraysEXT
-#ifdef __EMSCRIPTEN__
+#ifdef S4ND_GL4ES
 		&& R_WasmUseLockArrays()
 #endif
 	) {
@@ -372,7 +372,7 @@ static void DrawTris( shaderCommands_t *input ) {
 #endif
 
 	if ( qglUnlockArraysEXT
-#ifdef __EMSCRIPTEN__
+#ifdef S4ND_GL4ES
 		&& R_WasmUseLockArrays()
 #endif
 	) {
@@ -1227,7 +1227,7 @@ static void RB_IterateStagesGeneric( shaderCommands_t *input ) {
 		//
 		// do multitexture
 		//
-#ifdef __EMSCRIPTEN__
+#ifdef S4ND_GL4ES
 		if ( tess.shader->lightmapIndex >= 0 ) {
 			static int wasmLoggedStages;
 			if ( wasmLoggedStages < 40 ) {
@@ -1254,7 +1254,7 @@ static void RB_IterateStagesGeneric( shaderCommands_t *input ) {
 				qglTexCoordPointer( 2, GL_FLOAT, sizeof( input->svars.texcoords[0][0] ), input->svars.texcoords[0] );
 			}
 
-#ifdef __EMSCRIPTEN__
+#ifdef S4ND_GL4ES
 			// Reassert client arrays immediately before draw on WASM. gl4es/WebGL
 			// appears to occasionally retain stale quad-sized attribute state from
 			// prior 2D work when transitioning into world draws.
@@ -1322,7 +1322,7 @@ static void RB_IterateStagesGeneric( shaderCommands_t *input ) {
 			}
 			//----(SA)	end
 
-#ifdef __EMSCRIPTEN__
+#ifdef S4ND_GL4ES
 			// two-pass lightmapping: don't fog the multiply pass toward the fog colour
 			R_FogFilterPass( ( pStage->stateBits & ( GLS_SRCBLEND_BITS | GLS_DSTBLEND_BITS ) ) ==
 							 ( GLS_SRCBLEND_DST_COLOR | GLS_DSTBLEND_ZERO ) );
@@ -1331,7 +1331,7 @@ static void RB_IterateStagesGeneric( shaderCommands_t *input ) {
 			//
 			// draw
 			//
-#ifdef __EMSCRIPTEN__
+#ifdef S4ND_GL4ES
 			// Individual shader stages that don't explicitly author
 			// "nodepthtest" (menu/HUD shaders like "bands"/"fLAME" and some
 			// ownerdraw HUD elements) leave depth testing enabled during the
@@ -1379,7 +1379,7 @@ void RB_StageIteratorGeneric( void ) {
 		GLimp_LogComment( va( "--- RB_StageIteratorGeneric( %s ) ---\n", tess.shader->name ) );
 	}
 
-#ifdef __EMSCRIPTEN__
+#ifdef S4ND_GL4ES
 	if ( tess.shader->lightmapIndex >= 0 ) {
 		static int wasmLoggedWorldIter;
 		if ( wasmLoggedWorldIter < 20 ) {
@@ -1436,14 +1436,14 @@ void RB_StageIteratorGeneric( void ) {
 	//
 	// lock XYZ
 	//
-#ifdef __EMSCRIPTEN__
+#ifdef S4ND_GL4ES
 	R_EnsureWasmVertexW( input );
 	R_WasmVertexPointer( input );
 #else
 	qglVertexPointer( 3, GL_FLOAT, 16, input->xyz ); // padded for SIMD
 #endif
 	if ( qglLockArraysEXT
-#ifdef __EMSCRIPTEN__
+#ifdef S4ND_GL4ES
 		&& R_WasmUseLockArrays()
 #endif
 	) {
@@ -1483,7 +1483,7 @@ void RB_StageIteratorGeneric( void ) {
 	// unlock arrays
 	//
 	if ( qglUnlockArraysEXT
-#ifdef __EMSCRIPTEN__
+#ifdef S4ND_GL4ES
 		&& R_WasmUseLockArrays()
 #endif
 	) {
@@ -1516,7 +1516,7 @@ void RB_StageIteratorVertexLitTexture( void ) {
 	//
 	RB_CalcDiffuseColor( ( unsigned char * ) tess.svars.colors );
 
-#ifdef __EMSCRIPTEN__
+#ifdef S4ND_GL4ES
 	{
 		static int wasmLoggedVLit;
 		if ( wasmLoggedVLit < 12 ) {
@@ -1564,7 +1564,7 @@ void RB_StageIteratorVertexLitTexture( void ) {
 
 	qglColorPointer( 4, GL_UNSIGNED_BYTE, sizeof( tess.svars.colors[0] ), tess.svars.colors );
 	qglTexCoordPointer( 2, GL_FLOAT, 16, tess.texCoords[0][0] );
-#ifdef __EMSCRIPTEN__
+#ifdef S4ND_GL4ES
 	R_EnsureWasmVertexW( input );
 	R_WasmVertexPointer( input );
 #else
@@ -1572,7 +1572,7 @@ void RB_StageIteratorVertexLitTexture( void ) {
 #endif
 
 	if ( qglLockArraysEXT
-#ifdef __EMSCRIPTEN__
+#ifdef S4ND_GL4ES
 		&& R_WasmUseLockArrays()
 #endif
 	) {
@@ -1605,7 +1605,7 @@ void RB_StageIteratorVertexLitTexture( void ) {
 	// unlock arrays
 	//
 	if ( qglUnlockArraysEXT
-#ifdef __EMSCRIPTEN__
+#ifdef S4ND_GL4ES
 		&& R_WasmUseLockArrays()
 #endif
 	) {
@@ -1623,7 +1623,7 @@ void RB_StageIteratorLightmappedMultitexture( void ) {
 	input = &tess;
 	shader = input->shader;
 
-#ifdef __EMSCRIPTEN__
+#ifdef S4ND_GL4ES
 	{
 		static int wasmLoggedLMMulti;
 		if ( wasmLoggedLMMulti < 5 ) {
@@ -1655,7 +1655,7 @@ void RB_StageIteratorLightmappedMultitexture( void ) {
 	// set color, pointers, and lock
 	//
 	GL_State( GLS_DEFAULT );
-#ifdef __EMSCRIPTEN__
+#ifdef S4ND_GL4ES
 	R_EnsureWasmVertexW( input );
 	R_WasmVertexPointer( input );
 #else
@@ -1705,7 +1705,7 @@ void RB_StageIteratorLightmappedMultitexture( void ) {
 	// lock arrays
 	//
 	if ( qglLockArraysEXT
-#ifdef __EMSCRIPTEN__
+#ifdef S4ND_GL4ES
 		&& R_WasmUseLockArrays()
 #endif
 	) {
@@ -1745,7 +1745,7 @@ void RB_StageIteratorLightmappedMultitexture( void ) {
 	// unlock arrays
 	//
 	if ( qglUnlockArraysEXT
-#ifdef __EMSCRIPTEN__
+#ifdef S4ND_GL4ES
 		&& R_WasmUseLockArrays()
 #endif
 	) {

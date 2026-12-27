@@ -29,6 +29,9 @@ If you have questions concerning this license or the applicable additional terms
 // cl.input.c  -- builds an intended movement command to send to the server
 
 #include "client.h"
+#ifdef __ANDROID__
+#include "../sdl/sdl_xr.h"
+#endif
 
 unsigned frame_msec;
 int old_com_frameTime;
@@ -1072,6 +1075,13 @@ void CL_JoystickMove( usercmd_t *cmd ) {
 
 	// aim assist (controller and touch only; see CL_AimAssist): slows the look input over a target and turns
 	// the view along with it, look input or not
+#ifdef __ANDROID__
+	if ( XR_Active() ) {
+		// VR: the player aims with the controller, nothing helps (or turns the view on its own)
+		aimAssistScale = 1.0f;
+		aimAssistTrack[YAW] = aimAssistTrack[PITCH] = 0.0f;
+	} else
+#endif
 	aimAssistScale = CL_AimAssist( lookYawDelta, lookPitchDelta, stickMagnitude, aimAssistTrack );
 	CL_AimAssistDebugPrint();
 
@@ -1453,6 +1463,83 @@ void CL_FinishMove( usercmd_t *cmd ) {
 }
 
 
+#ifdef __ANDROID__
+/*
+==================
+CL_XRCorrectAim
+
+VR: the weapon is in the player's hand but the server fires from the eye.  Find the point the weapon
+points at (the first solid thing, or enemy, along the hand's ray) and aim the eye at that point, so shots
+land exactly where the barrel points.
+==================
+*/
+static void CL_XRCorrectAim( void ) {
+	vec3_t eye, hand, view, dir, end, hit, d, ang;
+	trace_t tr;
+	float best, t;
+	int i;
+
+	if ( !XR_Active() || !xr_hand.valid || !cl.snap.valid ) {
+		return;
+	}
+
+	VectorCopy( cl.cgameClientLerpOrigin, eye );
+	if ( VectorLength( eye ) == 0.0f ) {
+		VectorCopy( cl.snap.ps.origin, eye );
+		eye[2] += cl.snap.ps.viewheight;
+	}
+	VectorAdd( eye, xr_hand.offset, hand );
+
+	CL_ViewAngles( view );
+	AngleVectors( view, dir, NULL, NULL );
+
+	// the world
+	VectorMA( hand, 8192, dir, end );
+	CM_BoxTrace( &tr, hand, end, vec3_origin, vec3_origin, 0, CONTENTS_SOLID, qfalse );
+	best = tr.fraction * 8192.0f;
+
+	// other players (an upright box around each; good enough for a few units of parallax)
+	for ( i = 0; i < cl.snap.numEntities; i++ ) {
+		entityState_t *e = &cl.parseEntities[( cl.snap.parseEntitiesNum + i ) & ( MAX_PARSE_ENTITIES - 1 )];
+		float tmin = 0.0f, tmax = best;
+		vec3_t mins, maxs;
+		int k;
+
+		if ( e->eType != ET_PLAYER || e->number == cl.snap.ps.clientNum || ( e->eFlags & ( EF_DEAD | EF_NODRAW ) ) ) {
+			continue;
+		}
+		VectorSet( mins, e->pos.trBase[0] - 18, e->pos.trBase[1] - 18, e->pos.trBase[2] - 24 );
+		VectorSet( maxs, e->pos.trBase[0] + 18, e->pos.trBase[1] + 18, e->pos.trBase[2] + 52 );
+		for ( k = 0; k < 3; k++ ) {
+			if ( fabs( dir[k] ) < 1e-6f ) {
+				if ( hand[k] < mins[k] || hand[k] > maxs[k] ) {
+					tmax = -1;
+				}
+			} else {
+				float t1 = ( mins[k] - hand[k] ) / dir[k];
+				float t2 = ( maxs[k] - hand[k] ) / dir[k];
+				if ( t1 > t2 ) { float tt = t1; t1 = t2; t2 = tt; }
+				if ( t1 > tmin ) tmin = t1;
+				if ( t2 < tmax ) tmax = t2;
+			}
+		}
+		if ( tmax >= tmin && tmin > 0 && tmin < best ) {
+			best = tmin;
+		}
+	}
+
+	t = best;
+	VectorMA( hand, t, dir, hit );
+	VectorSubtract( hit, eye, d );
+	if ( VectorLength( d ) < 24.0f ) {
+		return;				// the target is at the player's face; leave the angles as they are
+	}
+	vectoangles( d, ang );
+	cl.viewangles[YAW] = AngleNormalize180( ang[YAW] - SHORT2ANGLE( cl.snap.ps.delta_angles[YAW] ) );
+	cl.viewangles[PITCH] = AngleNormalize180( ang[PITCH] - SHORT2ANGLE( cl.snap.ps.delta_angles[PITCH] ) );
+}
+#endif
+
 /*
 =================
 CL_CreateCmd
@@ -1486,6 +1573,14 @@ usercmd_t CL_CreateCmd( void ) {
 		cl.viewangles[ROLL] = 0;
 		CL_JoystickMove( &cmd );
 	}
+
+#ifdef __ANDROID__
+	// VR: the right controller aims, the head sets the walking direction
+	XR_ApplyAim( cl.viewangles, oldAngles[YAW], cl.snap.valid ? SHORT2ANGLE( cl.snap.ps.delta_angles[YAW] ) : 0,
+				 cl.snap.valid ? SHORT2ANGLE( cl.snap.ps.delta_angles[PITCH] ) : 0, cl.snap.valid,
+				 &cmd.forwardmove, &cmd.rightmove );
+	CL_XRCorrectAim();
+#endif
 
 	// check to make sure the angles haven't wrapped (the drone's flip
 	// legitimately swings pitch/yaw/roll around vertical, so skip it there)

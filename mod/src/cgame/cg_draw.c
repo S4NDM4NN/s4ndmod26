@@ -2398,6 +2398,15 @@ static void CG_DrawCrosshair( void ) {
 		return;
 	}
 
+	// VR (the engine sets vr_active): the player aims with the weapon in their hand, no crosshair
+	{
+		char vr[8];
+		trap_Cvar_VariableStringBuffer( "vr_active", vr, sizeof( vr ) );
+		if ( vr[0] == '1' ) {
+			return;
+		}
+	}
+
 
 	// set color based on health
 	if ( cg_crosshairHealth.integer ) {

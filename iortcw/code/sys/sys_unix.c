@@ -72,6 +72,9 @@ char *Sys_DefaultHomePath(void)
 	{
 #ifdef __EMSCRIPTEN__
 		Com_sprintf(homePath, sizeof(homePath), "/s4ndmod");
+#elif defined(__ANDROID__)
+		// app-private storage: dlopen of the game modules is refused from the (noexec) shared storage
+		Q_strncpyz(homePath, Sys_AndroidInternalPath(), sizeof(homePath));
 #else
 #ifdef __APPLE__
 		if( ( p1 = getenv( "HOME" ) ) != NULL )

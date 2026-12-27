@@ -1272,6 +1272,9 @@ char    *Sys_DefaultAppPath(void);
 #endif
 
 char    *Sys_DefaultHomePath( void );
+#ifdef __ANDROID__
+const char *Sys_AndroidInternalPath( void );
+#endif
 const char *Sys_Dirname( char *path );
 const char *Sys_Basename( char *path );
 char *Sys_ConsoleInput(void);

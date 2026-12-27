@@ -471,6 +471,35 @@ static void IN_UpdateMenuCursor( qboolean force )
 IN_MoveMenuCursor
 
 The controller's virtual cursor while mouseFree: the menus only read the absolute position in
+#ifdef __ANDROID__
+/*
+===============
+IN_SetMenuCursorPx
+
+Android: a finger (the Quest controller's trigger on a 2D panel) places the menu cursor at a pixel
+position.  Same conversion as IN_UpdateMenuCursor, which reads the OS mouse that touch no longer drives.
+===============
+*/
+static void IN_SetMenuCursorPx( int px, int py )
+{
+	float sx, sy, bias = 0.0f;
+
+	sx = cls.glconfig.vidWidth / 640.0f;
+	sy = cls.glconfig.vidHeight / 480.0f;
+	if( sx > sy )
+	{
+		sx = sy;
+		bias = 0.5f * ( cls.glconfig.vidWidth - 640.0f * sx );
+	}
+	if( sx <= 0.0f || sy <= 0.0f )
+		return;
+
+	Cvar_SetValue( "cl_menuAbsX", ( px - bias ) / sx );
+	Cvar_SetValue( "cl_menuAbsY", py / sy );
+	Com_QueueEvent( in_eventTime, SE_MOUSE, 0, 0, 0, NULL );
+}
+#endif
+
 cl_menuAbsX/Y then (relative motion is ignored so the cursor cannot drift from the OS pointer), so the
 right stick moves that position instead.  Whichever moved last wins: IN_UpdateMenuCursor only takes
 the OS pointer again when the pointer itself moves.
@@ -944,7 +973,7 @@ static void IN_GamepadMove( void )
 	// check buttons
 	for (i = 0; i < SDL_CONTROLLER_BUTTON_MAX; i++)
 	{
-		qboolean pressed = SDL_GameControllerGetButton(gamepad, SDL_CONTROLLER_BUTTON_A + i);
+		qboolean pressed = IN_PadButton( SDL_CONTROLLER_BUTTON_A + i );
 		if (pressed != stick_state.buttons[i])
 		{
 #if SDL_VERSION_ATLEAST( 2, 0, 14 )
@@ -976,8 +1005,8 @@ static void IN_GamepadMove( void )
 	// virtual cursor against a screen edge for as long as the lever sits there.
 	if ( ( Key_GetCatcher() & KEYCATCH_UI ) && !CL_VsayMenuOpen() && !( cl.snap.valid && cl.snap.ps.pm_type == PM_DRONE ) )
 	{
-		float rx = (float)SDL_GameControllerGetAxis( gamepad, SDL_CONTROLLER_AXIS_RIGHTX ) / 32767.0f;
-		float ry = (float)SDL_GameControllerGetAxis( gamepad, SDL_CONTROLLER_AXIS_RIGHTY ) / 32767.0f;
+		float rx = (float)IN_PadAxis( SDL_CONTROLLER_AXIS_RIGHTX ) / 32767.0f;
+		float ry = (float)IN_PadAxis( SDL_CONTROLLER_AXIS_RIGHTY ) / 32767.0f;
 		float deadzone = 0.20f;
 		float mag = sqrtf( rx * rx + ry * ry );
 
@@ -992,6 +1021,40 @@ static void IN_GamepadMove( void )
 			// linear ramp was hard to hold steady on anything narrower
 			// than a full-width button; this trades a little top-end
 			// speed for a lot more control near the middle of the range.
+#ifdef __ANDROID__
+#include "sdl_xr.h"
+#endif
+
+/*
+===============
+IN_PadButton / IN_PadAxis
+
+The gamepad state the engine reads.  In VR (Android) the Touch controllers stand in for a gamepad.
+===============
+*/
+static int IN_PadButton( int button )
+{
+#ifdef __ANDROID__
+	if( XR_Active( ) )
+		return XR_PadButton( button );
+#endif
+	return SDL_GameControllerGetButton( gamepad, (SDL_GameControllerButton)button );
+}
+
+static int IN_PadAxis( int axis )
+{
+#ifdef __ANDROID__
+	if( XR_Active( ) )
+	{
+		// in menus the laser pointer clicks; the trigger must not also act as the +attack key
+		if( mouseFree && ( axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT || axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT ) )
+			return 0;
+		return XR_PadAxis( axis );
+	}
+#endif
+	return SDL_GameControllerGetAxis( gamepad, (SDL_GameControllerAxis)axis );
+}
+
 			float scale = ( mag - deadzone ) / ( 1.0f - deadzone );
 			float speed = in_controllerCursorSpeed ? in_controllerCursorSpeed->value : 18.0f;
 			int dx = (int)( rx / mag * scale * scale * speed );
@@ -1043,8 +1106,8 @@ static void IN_GamepadMove( void )
 	// per-axis f.
 	float lookShapedYaw = 0.0f, lookShapedPitch = 0.0f;
 	{
-		float yawRaw   = (float)SDL_GameControllerGetAxis( gamepad, SDL_CONTROLLER_AXIS_LEFTX + j_yaw_axis->integer )   / 32767.0f;
-		float pitchRaw = (float)SDL_GameControllerGetAxis( gamepad, SDL_CONTROLLER_AXIS_LEFTX + j_pitch_axis->integer ) / 32767.0f;
+		float yawRaw   = (float)IN_PadAxis( SDL_CONTROLLER_AXIS_LEFTX + j_yaw_axis->integer )   / 32767.0f;
+		float pitchRaw = (float)IN_PadAxis( SDL_CONTROLLER_AXIS_LEFTX + j_pitch_axis->integer ) / 32767.0f;
 		float lookMag = sqrtf( yawRaw * yawRaw + pitchRaw * pitchRaw );
 
 		if ( lookMag > in_joystickThreshold->value )
@@ -1064,7 +1127,7 @@ static void IN_GamepadMove( void )
 	// check axes
 	for (i = 0; i < SDL_CONTROLLER_AXIS_MAX; i++)
 	{
-		int axis = SDL_GameControllerGetAxis(gamepad, SDL_CONTROLLER_AXIS_LEFTX + i);
+		int axis = IN_PadAxis( SDL_CONTROLLER_AXIS_LEFTX + i );
 		int oldAxis = stick_state.oldaaxes[i];
 
 		// Smoothly ramp from dead zone to maximum value
@@ -1442,6 +1505,27 @@ static void IN_JoyMove( void )
 			((Uint8 *)&hats)[i] = SDL_JoystickGetHat(stick, i);
 		}
 	}
+#ifdef __ANDROID__
+	if( XR_Active( ) )
+	{
+		float u, v;
+		static qboolean trigWas = qfalse;
+		qboolean trig = XR_PadAxis( SDL_CONTROLLER_AXIS_TRIGGERRIGHT ) > 16000;
+
+		XR_PollInput( );
+		if( mouseFree )
+		{
+			// the right controller's laser is the menu pointer; the trigger clicks
+			if( XR_GetPointer( &u, &v ) )
+				IN_SetMenuCursorPx( (int)( u * cls.glconfig.vidWidth ), (int)( v * cls.glconfig.vidHeight ) );
+			if( trig != trigWas )
+				Com_QueueEvent( in_eventTime, SE_KEY, K_MOUSE1, trig, 0, NULL );
+		}
+		trigWas = trig;
+		IN_GamepadMove( );
+		return;
+	}
+#endif
 
 	// update hat state
 	if (hats != stick_state.oldhats)
@@ -1730,6 +1814,33 @@ static void IN_ProcessEvents( void )
 						{
 							int width, height;
 
+#ifdef __ANDROID__
+			case SDL_FINGERDOWN:
+			case SDL_FINGERMOTION:
+			case SDL_FINGERUP:
+				{
+					int px = (int)( e.tfinger.x * cls.glconfig.vidWidth );
+					int py = (int)( e.tfinger.y * cls.glconfig.vidHeight );
+
+					if( mouseFree )
+					{
+						// menus: touching/dragging only moves the cursor (so you can aim); releasing clicks
+						IN_SetMenuCursorPx( px, py );
+						if( e.type == SDL_FINGERUP )
+						{
+							Com_QueueEvent( in_eventTime, SE_KEY, K_MOUSE1, qtrue, 0, NULL );
+							Com_QueueEvent( in_eventTime, SE_KEY, K_MOUSE1, qfalse, 0, NULL );
+						}
+					}
+					else if( e.type != SDL_FINGERMOTION )
+					{
+						// in game: the trigger is the fire button
+						Com_QueueEvent( in_eventTime, SE_KEY, K_MOUSE1, ( e.type == SDL_FINGERDOWN ) ? qtrue : qfalse, 0, NULL );
+					}
+				}
+				break;
+#endif
+
 							width = e.window.data1;
 							height = e.window.data2;
 
@@ -1862,6 +1973,9 @@ void IN_Frame( void )
 		Cbuf_AddText( "vid_restart\n" );
 	}
 }
+#elif defined(__ANDROID__)
+	// the app window is always the whole display; menus follow the pointer
+#	define MENU_POINTER_FREE 1
 
 /*
 ===============
@@ -1943,3 +2057,6 @@ void IN_Restart( void )
 	IN_ShutdownJoystick( );
 	IN_Init( SDL_window );
 }
+#ifndef __ANDROID__
+	// on Android this opens the soft keyboard; it should only open for a text field
+#endif

@@ -942,7 +942,7 @@ the scoreboard and the play of the game run in the intermission state, where not
 =================
 */
 qboolean CL_TouchSuppressed( void ) {
-	return cl.snap.valid && cl.snap.ps.pm_type == PM_INTERMISSION;
+	return cl.snap.valid && ( cl.snap.ps.pm_type == PM_INTERMISSION || Cvar_VariableIntegerValue( "cg_potgActive" ) );
 }
 
 /*

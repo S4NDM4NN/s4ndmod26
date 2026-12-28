@@ -4127,8 +4127,64 @@ static void CL_GenerateQKey(void)
 CL_Init
 ====================
 */
+static cvar_t *cl_platform, *cl_input;
+static int cl_lastInput = -1;
+static qboolean cl_platformVR;
+
+/*
+===============
+CL_NoteInput
+
+The last kind of input the player used.  Only a change touches the cvar, so this is cheap to call on every event.
+A headset is always a "gamepad": its controllers and sticks feed the pad path.
+===============
+*/
+void CL_NoteInput( int kind ) {
+	static const char *const names[] = { "kbm", "pad", "touch" };
+
+	if ( !cl_input || cl_platformVR ) {
+		return;
+	}
+	if ( kind < 0 || kind > 2 || kind == cl_lastInput ) {
+		return;
+	}
+	cl_lastInput = kind;
+	Cvar_Set( "cl_input", names[kind] );
+}
+
+void CL_SetPlatformVR( qboolean vr ) {
+	if ( !cl_platform || cl_platformVR == vr ) {
+		return;
+	}
+	cl_platformVR = vr;
+	if ( vr ) {
+		Cvar_Set( "cl_platform", "vr" );
+		Cvar_Set( "cl_input", "pad" );
+	} else {
+#ifdef __ANDROID__
+		Cvar_Set( "cl_platform", "and" );
+#else
+		Cvar_Set( "cl_platform", "pc" );
+#endif
+		cl_lastInput = -1;
+	}
+}
+
 void CL_Init( void ) {
 	Com_Printf( "----- Client Initialization -----\n" );
+
+	// reported to the server in userinfo, see CL_NoteInput
+	cl_platform = Cvar_Get( "cl_platform",
+#if defined( __EMSCRIPTEN__ )
+		"web",
+#elif defined( __ANDROID__ )
+		"and",
+#else
+		"pc",
+#endif
+		CVAR_USERINFO | CVAR_TEMP );
+	Cvar_Set( "cl_platform", cl_platform->resetString );
+	cl_input = Cvar_Get( "cl_input", "kbm", CVAR_USERINFO | CVAR_TEMP );
 
 	Con_Init();
 

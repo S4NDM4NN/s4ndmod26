@@ -1388,6 +1388,7 @@ void SCR_UpdateScreen( void ) {
 		int in_anaglyphMode = Cvar_VariableIntegerValue("r_anaglyphMode");
 #ifdef __ANDROID__
 		XR_Poll();
+		CL_SetPlatformVR( XR_Active() ? qtrue : qfalse );
 		if ( XR_Active() ) {
 			// VR: the world is drawn once per eye (each with its own EndFrame, since the backend has to
 			// run while that eye's target is the one bound); menus and the HUD go to a panel

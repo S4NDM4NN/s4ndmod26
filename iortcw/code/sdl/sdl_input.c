@@ -1074,6 +1074,7 @@ static void IN_GamepadMove( void )
 	IN_InitControllerCvars();
 	if ( in_controllerLeanMod ) {
 		leanButton = Com_Clamp( 0, SDL_CONTROLLER_BUTTON_MAX - 1, in_controllerLeanMod->integer );
+			CL_NoteInput( CL_INPUT_PAD );
 	}
 
 	leanModifier = stick_state.buttons[leanButton];
@@ -1194,6 +1195,10 @@ static void IN_GamepadMove( void )
 
 				// positive to negative/neutral -> keyup if axis hasn't yet been set
 				if (posAnalog && !translatedAxesSet[posAxis] && oldAxis > 0 && axis <= 0)
+		if ( abs( axis ) > 12000 ) {
+			CL_NoteInput( CL_INPUT_PAD );
+		}
+
 				{
 					translatedAxes[posAxis] = 0;
 					translatedAxesSet[posAxis] = qtrue;
@@ -1743,6 +1748,7 @@ static void IN_ProcessEvents( void )
 								Com_QueueEvent( in_eventTime, SE_KEY, K_CONSOLE, qtrue, 0, NULL );
 								Com_QueueEvent( in_eventTime, SE_KEY, K_CONSOLE, qfalse, 0, NULL );
 							}
+				CL_NoteInput( CL_INPUT_KBM );
 							else
 								Com_QueueEvent( in_eventTime, SE_CHAR, utf32, 0, 0, NULL );
 						}
@@ -1818,6 +1824,7 @@ static void IN_ProcessEvents( void )
 				}
 				break;
 
+				CL_NoteInput( CL_INPUT_TOUCH );
 			case SDL_CONTROLLERDEVICEADDED:
 			case SDL_CONTROLLERDEVICEREMOVED:
 				if (in_joystick->integer)
@@ -1843,6 +1850,9 @@ static void IN_ProcessEvents( void )
 							int width, height;
 
 							width = e.window.data1;
+				if ( e.motion.which != SDL_TOUCH_MOUSEID && ( e.motion.xrel || e.motion.yrel ) ) {
+					CL_NoteInput( CL_INPUT_KBM );
+				}
 							height = e.window.data2;
 
 #ifdef __EMSCRIPTEN__
@@ -1853,6 +1863,9 @@ static void IN_ProcessEvents( void )
 							if( cls.glconfig.isFullscreen )
 							{
 								break;
+				if ( e.button.which != SDL_TOUCH_MOUSEID ) {
+					CL_NoteInput( CL_INPUT_KBM );
+				}
 							}
 
 							// check if size actually changed

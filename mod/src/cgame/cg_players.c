@@ -939,6 +939,12 @@ void CG_NewClientInfo( int clientNum ) {
 	v = Info_ValueForKey( configstring, "bot" );
 	newInfo.isBot = atoi( v ) != 0;
 
+	// platform and input the client reports (absent from older servers and the original client: -1)
+	v = Info_ValueForKey( configstring, "cp" );
+	newInfo.platform = *v ? atoi( v ) : -1;
+	v = Info_ValueForKey( configstring, "ci" );
+	newInfo.inputMethod = *v ? atoi( v ) : -1;
+
 	// handicap
 	v = Info_ValueForKey( configstring, "hc" );
 	newInfo.handicap = atoi( v );

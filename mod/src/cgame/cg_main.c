@@ -249,6 +249,7 @@ vmCvar_t mp_pistol;
 vmCvar_t mp_item1;
 
 vmCvar_t cg_drawCompass;
+vmCvar_t cg_clientMarks;
 vmCvar_t cf_wstats;
 vmCvar_t cf_wtopshots;
 vmCvar_t cg_autoStatsDump;
@@ -458,6 +459,7 @@ static cvarTable_t cvarTable[] = {
 	{ &mp_pistol,                       "mp_pistol",                    "0",                    0 },
 	{ &mp_item1,                        "mp_item1",                     "0",                    0 },
 	{ &cg_drawCompass,                  "cg_drawCompass",               "1",                    CVAR_ARCHIVE },
+	{ &cg_clientMarks,                  "cg_clientMarks",               "1",                    CVAR_ARCHIVE },
 	{ &cf_wstats,                        "cf_wstats",                    "1.0",                  CVAR_ARCHIVE },
 	{ &cf_wtopshots,                    "cf_wtopshots",                 "0.7",                  CVAR_ARCHIVE },
 	{ &cg_autoStatsDump,                  "cg_autoStatsDump",             "0",                    CVAR_ARCHIVE },

@@ -653,6 +653,9 @@ int wasm_touch_active(void)
 EMSCRIPTEN_KEEPALIVE
 void wasm_touch_axes(float moveX, float moveY, float lookX, float lookY)
 {
+	if ( moveX != 0.0f || moveY != 0.0f || lookX != 0.0f || lookY != 0.0f ) {
+		CL_NoteInput( CL_INPUT_TOUCH );
+	}
 	Com_QueueEvent( 0, SE_JOYSTICK_AXIS, j_side_axis->integer,    (int)( moveX * 508.0f ),   0, NULL );
 	Com_QueueEvent( 0, SE_JOYSTICK_AXIS, j_forward_axis->integer, (int)( moveY * 508.0f ),   0, NULL );
 	Com_QueueEvent( 0, SE_JOYSTICK_AXIS, j_yaw_axis->integer,     (int)( lookX * 32767.0f ), 0, NULL );
@@ -664,6 +667,7 @@ void wasm_touch_axes(float moveX, float moveY, float lookX, float lookY)
 EMSCRIPTEN_KEEPALIVE
 void wasm_touch_look(float dx, float dy)
 {
+	CL_NoteInput( CL_INPUT_TOUCH );
 	CL_TouchLook( dx, dy );
 }
 

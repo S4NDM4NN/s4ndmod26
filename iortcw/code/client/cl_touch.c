@@ -22,7 +22,7 @@ exactly as with a controller.  Everything here is in screen pixels (the renderer
 
 enum { OWN_NONE = 0, OWN_MOVE, OWN_LOOK, OWN_BTN };
 
-enum { TB_JUMP, TB_CROUCH, TB_RELOAD, TB_NEXT, TB_PREV, TB_LEANL, TB_LEANR, TB_USE, TB_MENU, TB_LIMBO, TB_COUNT };
+enum { TB_JUMP, TB_CROUCH, TB_RELOAD, TB_NEXT, TB_PREV, TB_LEANL, TB_LEANR, TB_USE, TB_MENU, TB_LIMBO, TB_SCORES, TB_DROP, TB_SCOPE, TB_BINOC, TB_COUNT };
 
 typedef struct {
 	const char *label;
@@ -43,6 +43,10 @@ static const tbDef_t tbDefs[TB_COUNT] = {
 	{ "Use",    "+activate",  "-activate",  qtrue,  qfalse },
 	{ "Menu",   NULL,         NULL,         qtrue,  qfalse },
 	{ "Limbo",  "OpenLimboMenu", NULL,      qtrue,  qfalse },
+	{ "Score",  "+scores",    "-scores",    qtrue,  qfalse },   // hold to look at the scoreboard
+	{ "Drop",   "+dropweapon", "-dropweapon", qtrue, qfalse },
+	{ "Scope",  "weapalt",    NULL,         qtrue,  qfalse },   // only with the Mauser (soldier)
+	{ "Binoc",  "+zoom",      "-zoom",      qtrue,  qfalse },   // only for the lieutenant
 };
 
 typedef struct {
@@ -80,6 +84,24 @@ static struct {
 static qboolean wasActive;
 static qboolean aaTuned;
 
+// Scope and Binoc only exist when they would do something: a soldier holding the Mauser (weapalt flips it in and
+// out of its scope), a lieutenant with binoculars (hold to look through them).
+static qboolean TouchBtnVisible( int i ) {
+	const playerState_t *ps;
+
+	if ( i != TB_SCOPE && i != TB_BINOC ) {
+		return qtrue;
+	}
+	if ( !cl.snap.valid ) {
+		return qfalse;
+	}
+	ps = &cl.snap.ps;
+	if ( i == TB_SCOPE ) {
+		return ps->stats[STAT_PLAYER_CLASS] == PC_SOLDIER && ( ps->weapon == WP_MAUSER || ps->weapon == WP_SNIPERRIFLE );
+	}
+	return ps->stats[STAT_PLAYER_CLASS] == PC_LT && ( ps->stats[STAT_KEYS] & ( 1 << INV_BINOCS ) );
+}
+
 static float TouchClamp( float lo, float v, float hi ) {
 	return v < lo ? lo : ( v > hi ? hi : v );
 }
@@ -104,7 +126,8 @@ static void TouchLayout( void ) {
 #define PLACE( i, cx, cy, size ) do { btnX[i] = (cx); btnY[i] = (cy); btnR[i] = (size) * 0.5f; } while ( 0 )
 	PLACE( TB_JUMP,   lyW - 28 * v - b * 0.7f, lyH - 28 * v - b * 0.7f, b * 1.4f );
 	PLACE( TB_CROUCH, lyW - 8 * v - b * 0.5f,  lyH - 24 * v - b * 0.5f, b );
-	PLACE( TB_RELOAD, lyW - 46 * v - sm * 0.5f, lyH - 40 * v - sm * 0.5f, sm );
+	// level with Jump, a clear gap to its left (it used to touch the Jump circle)
+	PLACE( TB_RELOAD, lyW - 58 * v, lyH - 38 * v, sm );
 	PLACE( TB_NEXT,   lyW - 8 * v - sm * 0.5f,  lyH - 42 * v - sm * 0.5f, sm );
 	PLACE( TB_PREV,   lyW - 8 * v - sm * 0.5f,  lyH - 56 * v - sm * 0.5f, sm );
 	PLACE( TB_LEANL,  15 * v, lyH - 9 * v,  sm );
@@ -112,6 +135,11 @@ static void TouchLayout( void ) {
 	PLACE( TB_USE,    28 * v, lyH - 61 * v, sm );
 	PLACE( TB_MENU,   12 * lyDp + sm * 0.5f, 12 * lyDp + sm * 0.5f, sm );
 	PLACE( TB_LIMBO,  22 * lyDp + sm * 1.5f, 12 * lyDp + sm * 0.5f, sm );
+	PLACE( TB_SCORES, 32 * lyDp + sm * 2.5f, 12 * lyDp + sm * 0.5f, sm );
+	PLACE( TB_DROP,   lyW - 8 * v - sm * 0.5f, lyH - 70 * v - sm * 0.5f, sm );
+	// left side, beside Use: the left thumb scopes in, the right one fires
+	PLACE( TB_SCOPE,  28 * v + sm * 1.3f, lyH - 61 * v, sm );
+	PLACE( TB_BINOC,  28 * v + sm * 1.3f, lyH - 61 * v, sm );     // never both at once
 #undef PLACE
 
 	idleBaseX = 22 * v;
@@ -343,6 +371,10 @@ void CL_TouchEvent( int type, int id, float x, float y ) {
 		for ( i = 0; i < TB_COUNT; i++ ) {
 			float dx = x - btnX[i], dy = y - btnY[i], r = btnR[i] + slop;
 
+			if ( !TouchBtnVisible( i ) ) {
+				continue;
+			}
+
 			if ( dx * dx + dy * dy <= r * r ) {
 				f->owner = OWN_BTN;
 				f->btn = i;
@@ -522,6 +554,13 @@ void CL_TouchDraw( void ) {
 
 	for ( i = 0; i < TB_COUNT; i++ ) {
 		qboolean on = btnDown[i];
+
+		if ( !TouchBtnVisible( i ) ) {
+			if ( btnDown[i] ) {
+				TouchButtonRelease( i );        // it went away under the finger (weapon switched)
+			}
+			continue;
+		}
 		float size = btnR[i] * 2.0f * 0.8f / (float)strlen( tbDefs[i].label );
 		float maxSize = 8.0f * lyDp;
 

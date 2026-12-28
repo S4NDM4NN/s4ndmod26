@@ -988,11 +988,10 @@ void SCR_DrawPlayerBoxes( void ) {
 SCR_DrawBuildInfo
 
 A small, faint line in the bottom left corner with the build (the mod's version, the same text the web page shows), on every
-platform but the browser, whose page draws its own.  Turn it off with cl_buildInfo 0.
+platform, the browser too.  Turn it off with cl_buildInfo 0.
 =======================
 */
 static void SCR_DrawBuildInfo( void ) {
-#ifndef __EMSCRIPTEN__
 	static cvar_t *cvar;
 	char text[96];
 	const char *v;
@@ -1032,7 +1031,6 @@ static void SCR_DrawBuildInfo( void ) {
 		x += w;
 	}
 	re.SetColor( NULL );
-#endif
 }
 
 /*

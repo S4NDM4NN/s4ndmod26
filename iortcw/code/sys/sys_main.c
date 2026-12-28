@@ -107,7 +107,7 @@ static void Sys_AndroidSetup( void )
 	const char *p;
 	Dl_info info;
 	char dir[MAX_OSPATH], src[MAX_OSPATH], dst[MAX_OSPATH];
-	int i;
+	int i, d;
 
 	// the controller trigger would otherwise click as soon as it moves the cursor; finger events are handled in sdl_input.c
 	SDL_SetHint( SDL_HINT_TOUCH_MOUSE_EVENTS, "0" );
@@ -125,20 +125,25 @@ static void Sys_AndroidSetup( void )
 	Q_strncpyz( dir, info.dli_fname, sizeof( dir ) );
 	if ( ( p = strrchr( dir, '/' ) ) ) dir[p - dir] = 0;
 
-	Com_sprintf( dst, sizeof( dst ), "%s/s4ndmod26", androidInternal );
-	mkdir( dst, 0700 );
-	for ( i = 0; i < 3; i++ ) {
-		FILE *in, *out;
-		char buf[65536];
-		size_t n;
-		Com_sprintf( src, sizeof( src ), "%s/lib%s", dir, mods[i] );
-		Com_sprintf( dst, sizeof( dst ), "%s/s4ndmod26/%s", androidInternal, mods[i] );
-		if ( !( in = fopen( src, "rb" ) ) ) continue;
-		if ( ( out = fopen( dst, "wb" ) ) ) {
-			while ( ( n = fread( buf, 1, sizeof( buf ), in ) ) > 0 ) fwrite( buf, 1, n, out );
-			fclose( out );
+	// the modules go in main/ as well as s4ndmod26/: the game starts in the base game directory (no fs_game), so its
+	// menu needs our ui there, and joining an s4ndmod26 server switches to that directory
+	for ( d = 0; d < 2; d++ ) {
+		static const char *gamedirs[] = { "main", "s4ndmod26" };
+		Com_sprintf( dst, sizeof( dst ), "%s/%s", androidInternal, gamedirs[d] );
+		mkdir( dst, 0700 );
+		for ( i = 0; i < 3; i++ ) {
+			FILE *in, *out;
+			char buf[65536];
+			size_t n;
+			Com_sprintf( src, sizeof( src ), "%s/lib%s", dir, mods[i] );
+			Com_sprintf( dst, sizeof( dst ), "%s/%s/%s", androidInternal, gamedirs[d], mods[i] );
+			if ( !( in = fopen( src, "rb" ) ) ) continue;
+			if ( ( out = fopen( dst, "wb" ) ) ) {
+				while ( ( n = fread( buf, 1, sizeof( buf ), in ) ) > 0 ) fwrite( buf, 1, n, out );
+				fclose( out );
+			}
+			fclose( in );
 		}
-		fclose( in );
 	}
 }
 #endif

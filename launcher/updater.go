@@ -498,9 +498,10 @@ func (u *Updater) Configure(in Settings) error {
 	return nil
 }
 
-// startGame launches the engine detached, with base and home path both the install dir.
+// startGame launches the engine detached, with base and home path both the install dir.  The client starts in the
+// s4ndmod26 mod on its own, so no fs_game is passed.
 func startGame(dir, exe, host string, wait bool) error {
-	args := []string{"+set", "fs_basepath", dir, "+set", "fs_homepath", dir, "+set", "fs_game", "s4ndmod26"}
+	args := []string{"+set", "fs_basepath", dir, "+set", "fs_homepath", dir}
 	if host != "" {
 		args = append(args, "+connect", host)
 	}

@@ -3612,6 +3612,14 @@ static void FS_Startup( const char *gameName ) {
 		homePath = fs_basepath->string;
 	}
 	fs_homepath = Cvar_Get ("fs_homepath", homePath, CVAR_INIT|CVAR_PROTECTED );
+#ifndef DEDICATED
+	// The client starts in the s4ndmod26 mod without being told to: its menus and ui live in the mod pk3, so launching the
+	// bare executable (a shortcut, the Android app) gives the real menu.  A server that runs another game directory still
+	// switches the client to it on connect, and +set fs_game "" on the command line still starts the base game.
+	if ( !Cvar_VariableIntegerValue( "dedicated" ) ) {
+		fs_gamedirvar = Cvar_Get( "fs_game", "s4ndmod26", CVAR_INIT | CVAR_SYSTEMINFO );
+	} else
+#endif
 	fs_gamedirvar = Cvar_Get( "fs_game", "", CVAR_INIT | CVAR_SYSTEMINFO );
 
 	if (!gameName[0]) {

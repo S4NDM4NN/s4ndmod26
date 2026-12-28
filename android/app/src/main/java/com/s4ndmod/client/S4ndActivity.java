@@ -12,7 +12,6 @@ public class S4ndActivity extends SDLActivity {
     @Override
     protected String[] getArguments() {
         java.util.ArrayList<String> a = new java.util.ArrayList<>();
-        a.add("+set"); a.add("fs_game"); a.add("s4ndmod26");
         // extra engine arguments from the launch intent, e.g.  am start -n ... --es args "+connect 10.0.0.5:27960"
         String extra = getIntent() != null ? getIntent().getStringExtra("args") : null;
         if (extra != null) for (String t : extra.trim().split("\\s+")) if (!t.isEmpty()) a.add(t);

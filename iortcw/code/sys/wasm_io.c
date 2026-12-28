@@ -671,6 +671,27 @@ void wasm_touch_look(float dx, float dy)
 	CL_TouchLook( dx, dy );
 }
 
+// Which of the class-specific buttons the page shows: bit 0 Scope (a soldier holding the Mauser), bit 1 Binoc (a
+// lieutenant with binoculars).  Same rules as the Android controls (cl_touch.c).
+EMSCRIPTEN_KEEPALIVE
+int wasm_touch_extras(void)
+{
+	const playerState_t *ps;
+	int bits = 0;
+
+	if ( !cl.snap.valid ) {
+		return 0;
+	}
+	ps = &cl.snap.ps;
+	if ( ps->stats[STAT_PLAYER_CLASS] == PC_SOLDIER && ( ps->weapon == WP_MAUSER || ps->weapon == WP_SNIPERRIFLE ) ) {
+		bits |= 1;
+	}
+	if ( ps->stats[STAT_PLAYER_CLASS] == PC_LT && ( ps->stats[STAT_KEYS] & ( 1 << INV_BINOCS ) ) ) {
+		bits |= 2;
+	}
+	return bits;
+}
+
 EMSCRIPTEN_KEEPALIVE
 void wasm_touch_menu(void)
 {

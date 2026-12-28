@@ -199,16 +199,22 @@
       #touchControls .tcBtn.small { width: calc(var(--tcBtn) * 0.8); height: calc(var(--tcBtn) * 0.8); font-size: 11px; }
       /* right hand: Jump where the thumb rests (the rest of the right side is swipe-to-look and tap-to-fire),
          Crouch just below it, Reload up-left of it, weapon switch on the right edge */
-      #touchControls #tcJump { right: 25vmin; bottom: 30vmin; width: calc(var(--tcBtn) * 1.4); height: calc(var(--tcBtn) * 1.4); font-size: 14px; }
-      #touchControls #tcCrouch { right: 25vmin; bottom: 9vmin; }
-      #touchControls #tcReload { right: 46vmin; bottom: 40vmin; }
-      #touchControls #tcNext { right: 8vmin; bottom: 42vmin; }
-      #touchControls #tcPrev { right: 8vmin; bottom: 56vmin; }
+      /* the same layout as the Android app's controls (cl_touch.c): centres measured from the screen edges */
+      #touchControls #tcJump { right: calc(28vmin + var(--tcBtn) * 0.7); bottom: calc(28vmin + var(--tcBtn) * 0.7); width: calc(var(--tcBtn) * 1.4); height: calc(var(--tcBtn) * 1.4); font-size: 14px; }
+      #touchControls #tcCrouch { right: calc(8vmin + var(--tcBtn) * 0.5); bottom: calc(24vmin + var(--tcBtn) * 0.5); }
+      #touchControls #tcReload { right: 58vmin; bottom: 38vmin; }
+      #touchControls #tcNext { right: calc(8vmin + var(--tcBtn) * 0.4); bottom: calc(42vmin + var(--tcBtn) * 0.4); }
+      #touchControls #tcPrev { right: calc(8vmin + var(--tcBtn) * 0.4); bottom: calc(56vmin + var(--tcBtn) * 0.4); }
+      #touchControls #tcDrop { right: calc(8vmin + var(--tcBtn) * 0.4); bottom: calc(70vmin + var(--tcBtn) * 0.4); }
       #touchControls #tcLeanL { right: auto; left: 15vmin; bottom: 9vmin; transform: translate(-50%, 50%); }
       #touchControls #tcLeanR { right: auto; left: 29vmin; bottom: 9vmin; transform: translate(-50%, 50%); }
       #touchControls #tcUse { right: auto; left: 28vmin; bottom: 61vmin; transform: translate(-50%, 50%); }
+      /* beside Use: the left thumb scopes in, the right one fires; only one of the two ever shows */
+      #touchControls #tcScope, #touchControls #tcBinoc { right: auto; left: calc(28vmin + var(--tcBtn) * 1.04); bottom: 61vmin; transform: translate(-50%, 50%); display: none; }
+      #touchControls #tcScope.show, #touchControls #tcBinoc.show { display: block; }
       #touchControls #tcMenu { right: auto; left: 12px; top: 12px; bottom: auto; transform: none; }
       #touchControls #tcLimbo { right: auto; left: calc(12px + var(--tcBtn) * 0.8 + 10px); top: 12px; bottom: auto; transform: none; }
+      #touchControls #tcScore { right: auto; left: calc(12px + (var(--tcBtn) * 0.8 + 10px) * 2); top: 12px; bottom: auto; transform: none; }
 
       #settingsPanel {
         position: fixed;
@@ -461,6 +467,10 @@
       <button id="tcNext" class="tcBtn small" type="button">Wpn &#9660;</button>
       <button id="tcMenu" class="tcBtn small" type="button">Menu</button>
       <button id="tcLimbo" class="tcBtn small" type="button">Limbo</button>
+      <button id="tcScore" class="tcBtn small" type="button">Score</button>
+      <button id="tcDrop" class="tcBtn small" type="button">Drop</button>
+      <button id="tcScope" class="tcBtn small" type="button">Scope</button>
+      <button id="tcBinoc" class="tcBtn small" type="button">Binoc</button>
       <button id="tcLeanL" class="tcBtn small" type="button">&#8630; Lean</button>
       <button id="tcLeanR" class="tcBtn small" type="button">Lean &#8631;</button>
       <button id="tcUse" class="tcBtn small" type="button">Use</button>
@@ -2452,6 +2462,10 @@
       button('tcNext', function () { cmd('weapnext'); });
       button('tcMenu', function () { call('wasm_touch_menu', null, [], []); });
       button('tcLimbo', function () { cmd('OpenLimboMenu'); });
+      button('tcScore', function () { cmd('+scores'); }, function () { cmd('-scores'); });   // hold for the scoreboard
+      button('tcDrop', function () { cmd('+dropweapon'); }, function () { cmd('-dropweapon'); });
+      button('tcScope', function () { cmd('weapalt'); });
+      button('tcBinoc', function () { cmd('+zoom'); }, function () { cmd('-zoom'); });
 
       // Aim assist: touch look goes through the controller path, so the engine's controller aim assist (slowdown and a
       // gentle pull toward an enemy near the crosshair) already applies.  A thumb is less precise than a stick, so once
@@ -2494,6 +2508,12 @@
         }
         var on = !!a && !(window.Module && Module._settingsOpen);
         if (dbg) dbg.textContent = 'touch: coarse=' + matchMedia('(pointer: coarse)').matches + ' active=' + a + ' connected=' + (window.Module && Module._connected) + ' shown=' + on + ' err=' + lastErr;
+        if (on) {
+          // Scope / Binoc only exist when they would do something (class and weapon), as in the Android app
+          var ex = call('wasm_touch_extras', 'number', [], []) | 0;
+          document.getElementById('tcScope').classList.toggle('show', !!(ex & 1));
+          document.getElementById('tcBinoc').classList.toggle('show', !!(ex & 2));
+        }
         if (on === active) return;
         active = on;
         root.classList.toggle('show', on);

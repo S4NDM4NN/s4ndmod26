@@ -20,6 +20,7 @@ typedef struct {
 } xrEyeView_t;
 
 extern int xr_pass;
+extern qboolean xr_flatWorld;		// the 3D world is being drawn onto the flat 4:3 screen (spectating, play of the game)
 extern float xr_bodyYaw;
 extern xrEyeView_t xr_eye;
 extern xrEyeView_t xr_hand;		// the eye being drawn (valid in XR_PASS_LEFT / XR_PASS_RIGHT)

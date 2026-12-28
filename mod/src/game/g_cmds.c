@@ -3382,6 +3382,11 @@ void ClientCommand( int clientNum ) {
 		return;
 	}
 
+	if ( Q_stricmp( cmd, "vrmz" ) == 0 ) {
+		G_VRMuzzle_Command( ent );       // VR clients: where the weapon hand's muzzle is (g_weapon.c)
+		return;
+	}
+
 	if ( Q_stricmp( cmd, "link" ) == 0 ) {
 		G_Link_Command( ent );          // /link CODE: tie this player's key to a site account (g_auth.c)
 		return;

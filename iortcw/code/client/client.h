@@ -644,6 +644,7 @@ void CL_ReadPackets( void );
 void CL_WritePacket( void );
 void IN_CenterView( void );
 void CL_TouchLook( float dx, float dy );
+qboolean CL_XRFlat( void );                                   // VR: spectating / play of the game are drawn as a flat screen
 qboolean CL_TouchSuppressed( void );                          // touch controls stay hidden (end of match, play of the game)
 qboolean CL_TouchActive( void );                              // on-screen touch controls (cl_touch.c)
 void CL_TouchEvent( int type, int id, float x, float y );     // 0 down, 1 move, 2 up; screen pixels

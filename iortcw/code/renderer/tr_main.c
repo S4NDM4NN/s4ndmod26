@@ -1768,6 +1768,17 @@ void R_RenderView( viewParms_t *parms ) {
 			VectorCopy( xr_eye.axis[i], tr.viewParms.or.axis[i] );
 		}
 		tr.viewParms.xrFov = qtrue;
+	} else if ( xr_pass == XR_PASS_MENU && xr_flatWorld && !parms->isPortal && !parms->isMirror &&
+				parms->viewportWidth == glConfig.vidWidth && parms->viewportHeight == glConfig.vidHeight ) {
+		// VR, spectating / play of the game: the world is drawn from the game's own camera onto the flat
+		// 4:3 screen.  The picture is stretched to the target and shown on a 4:3 panel, so the view is a
+		// 4:3 frustum (the game's horizontal fov) rather than one matching the target's own shape
+		float tx = tan( parms->fovX * M_PI / 360.0f );
+		xr_eye.tanL = -tx;
+		xr_eye.tanR = tx;
+		xr_eye.tanU = tx * 0.75f;
+		xr_eye.tanD = -tx * 0.75f;
+		tr.viewParms.xrFov = qtrue;
 	}
 #endif
 	tr.viewParms.frameCount = tr.frameCount;

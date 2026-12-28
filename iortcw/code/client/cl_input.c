@@ -920,6 +920,21 @@ void CL_JoystickEvent( int axis, int value, int time ) {
 
 /*
 =================
+CL_XRFlat
+
+In VR: following another player and the end-of-match scoreboard / play of the game are shown as a flat 2D
+screen in front of the player, like the menus, and the headset and controllers do not steer them (the view
+there is the game's own: the player being followed, or the replay's cuts).  Free-fly spectating stays in VR.
+=================
+*/
+qboolean CL_XRFlat( void ) {
+	// (free-fly spectating stays in VR: the player is the camera)
+	return cl.snap.valid &&
+		( cl.snap.ps.pm_type == PM_INTERMISSION || ( cl.snap.ps.pm_flags & PMF_FOLLOW ) );
+}
+
+/*
+=================
 CL_TouchSuppressed
 
 The on-screen touch controls (the browser page's and the Android ones) are hidden at the end of a match:
@@ -1491,7 +1506,7 @@ static void CL_XRCorrectAim( void ) {
 	float best, t;
 	int i;
 
-	if ( !XR_Active() || !xr_hand.valid || !cl.snap.valid ) {
+	if ( !XR_Active() || !xr_hand.valid || !cl.snap.valid || CL_XRFlat() ) {
 		return;
 	}
 
@@ -1550,6 +1565,67 @@ static void CL_XRCorrectAim( void ) {
 	cl.viewangles[YAW] = AngleNormalize180( ang[YAW] - SHORT2ANGLE( cl.snap.ps.delta_angles[YAW] ) );
 	cl.viewangles[PITCH] = AngleNormalize180( ang[PITCH] - SHORT2ANGLE( cl.snap.ps.delta_angles[PITCH] ) );
 }
+
+/*
+==================
+CL_XRServerMuzzle
+
+Does this server fire VR players' shots from their weapon (g_vrMuzzle in its serverinfo)?
+==================
+*/
+static qboolean CL_XRServerMuzzle( void ) {
+	const char *info;
+
+	if ( clc.state != CA_ACTIVE ) {
+		return qfalse;
+	}
+	info = cl.gameState.stringData + cl.gameState.stringOffsets[CS_SERVERINFO];
+	return atoi( Info_ValueForKey( info, "g_vrMuzzle" ) ) != 0 ? qtrue : qfalse;
+}
+
+/*
+==================
+CL_XRSendMuzzle
+
+VR: tell the server where the weapon's muzzle is (relative to the eye, in world axes) so it can fire from there,
+and the weapon can be held round a corner.  Only while the trigger is held: once when it goes down, then up to
+ten times a second.  vr_muzzlefwd is how far past the controller the barrel ends; vr_gunx/y/z move the model
+and the muzzle together.
+==================
+*/
+static void CL_XRSendMuzzle( const usercmd_t *cmd ) {
+	static int lastSend;
+	static qboolean wasFiring;
+	static vec3_t lastOfs;
+	qboolean firing;
+	vec3_t ofs, d;
+	float loc[3];
+	int i, now;
+
+	firing = ( ( cmd->buttons & BUTTON_ATTACK ) || ( cmd->wbuttons & WBUTTON_ATTACK2 ) ) ? qtrue : qfalse;
+	if ( !firing || !XR_Active() || !xr_hand.valid || !cl.snap.valid || CL_XRFlat() ) {
+		wasFiring = qfalse;
+		return;
+	}
+
+	loc[0] = Cvar_Get( "vr_gunx", "0", CVAR_ARCHIVE )->value + Cvar_Get( "vr_muzzlefwd", "18", CVAR_ARCHIVE )->value;
+	loc[1] = Cvar_Get( "vr_guny", "0", CVAR_ARCHIVE )->value;
+	loc[2] = Cvar_Get( "vr_gunz", "0", CVAR_ARCHIVE )->value;
+	VectorCopy( xr_hand.offset, ofs );
+	for ( i = 0; i < 3; i++ ) {
+		VectorMA( ofs, loc[i], xr_hand.axis[i], ofs );
+	}
+
+	now = cls.realtime;
+	VectorSubtract( ofs, lastOfs, d );
+	if ( wasFiring && now - lastSend < 100 && !( now - lastSend >= 50 && VectorLength( d ) >= 3.0f ) ) {
+		return;
+	}
+	wasFiring = qtrue;
+	lastSend = now;
+	VectorCopy( ofs, lastOfs );
+	CL_AddReliableCommand( va( "vrmz %d %d %d", (int)floor( ofs[0] + 0.5f ), (int)floor( ofs[1] + 0.5f ), (int)floor( ofs[2] + 0.5f ) ), qfalse );
+}
 #endif
 
 /*
@@ -1589,9 +1665,13 @@ usercmd_t CL_CreateCmd( void ) {
 #ifdef __ANDROID__
 	// VR: the right controller aims, the head sets the walking direction
 	XR_ApplyAim( cl.viewangles, oldAngles[YAW], cl.snap.valid ? SHORT2ANGLE( cl.snap.ps.delta_angles[YAW] ) : 0,
-				 cl.snap.valid ? SHORT2ANGLE( cl.snap.ps.delta_angles[PITCH] ) : 0, cl.snap.valid,
+				 cl.snap.valid ? SHORT2ANGLE( cl.snap.ps.delta_angles[PITCH] ) : 0, cl.snap.valid && !CL_XRFlat(),
 				 &cmd.forwardmove, &cmd.rightmove );
-	CL_XRCorrectAim();
+	if ( CL_XRServerMuzzle() ) {
+		CL_XRSendMuzzle( &cmd );		// the server fires from the weapon: the angles stay the barrel's
+	} else {
+		CL_XRCorrectAim();				// it fires from the eye: aim the eye at what the barrel points at
+	}
 #endif
 
 	// check to make sure the angles haven't wrapped (the drone's flip

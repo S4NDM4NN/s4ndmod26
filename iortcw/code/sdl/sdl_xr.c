@@ -115,6 +115,7 @@ static qboolean headValid;
 
 // exported to the renderer and client
 int xr_pass;
+qboolean xr_flatWorld;
 float xr_bodyYaw;
 xrEyeView_t xr_eye;
 xrEyeView_t xr_hand;			// the right controller (the weapon hand), relative to the player's eye origin
@@ -659,8 +660,10 @@ void XR_FrameBegin( qboolean world )
 		return;
 
 	{
+		// "vr_active" tells cgame the stereo world is up (crosshair off, weapon held in the hand); a flat
+		// screen (spectating, play of the game) and menus play as the normal 2D game
 		static int lastActive = -1;
-		int now = XR_Active() ? 1 : 0;
+		int now = ( XR_Active() && world ) ? 1 : 0;
 		if( now != lastActive )
 		{
 			Cvar_Set( "vr_active", now ? "1" : "0" );

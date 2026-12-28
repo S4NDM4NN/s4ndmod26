@@ -1849,12 +1849,78 @@ qboolean LogAccuracyHit( gentity_t *target, gentity_t *attacker ) {
 
 /*
 ===============
+G_VRMuzzle_Command
+
+"vrmz dx dy dz": a VR client says where its weapon's muzzle is, relative to its eye, in world axes.
+Only sent while the trigger is held, a few times a second.  Clamped to an arm's reach; see G_VRMuzzleActive.
+===============
+*/
+#define VR_MUZZLE_MAX_REACH 56.0f   // units from the eye: an arm plus the weapon's length
+#define VR_MUZZLE_MAX_AGE   400     // ms: a stale offset (the player let go of the trigger) is ignored
+
+void G_VRMuzzle_Command( gentity_t *ent ) {
+	char arg[32];
+	vec3_t v;
+	float len;
+	int i;
+
+	if ( !g_vrMuzzle.integer || trap_Argc() < 4 || !ent->client ) {
+		return;
+	}
+	for ( i = 0; i < 3; i++ ) {
+		trap_Argv( 1 + i, arg, sizeof( arg ) );
+		v[i] = atof( arg );
+	}
+	len = VectorLength( v );
+	if ( len != len ) {     // NaN
+		return;
+	}
+	if ( len > VR_MUZZLE_MAX_REACH ) {
+		VectorScale( v, VR_MUZZLE_MAX_REACH / len, v );
+	}
+	VectorCopy( v, ent->client->vrMuzzle );
+	ent->client->vrMuzzleTime = level.time;
+}
+
+/*
+===============
+G_VRMuzzleActive
+
+The muzzle point of a VR player who sent a recent offset: the eye plus that offset, stopped at any wall between the
+two so the weapon can't be held through geometry.  Shots then start at the weapon, so it can be held round a corner.
+===============
+*/
+static qboolean G_VRMuzzleActive( gentity_t *ent, vec3_t out ) {
+	gclient_t *cl = ent->client;
+	vec3_t eye;
+	trace_t tr;
+
+	if ( !g_vrMuzzle.integer || !cl->vrMuzzleTime || level.time - cl->vrMuzzleTime > VR_MUZZLE_MAX_AGE ||
+		 ( ent->r.svFlags & SVF_BOT ) ) {
+		return qfalse;
+	}
+	VectorCopy( ent->r.currentOrigin, eye );
+	eye[2] += cl->ps.viewheight;
+	VectorAdd( eye, cl->vrMuzzle, out );
+	trap_Trace( &tr, eye, NULL, NULL, out, ent->s.number, MASK_SOLID );
+	if ( tr.fraction < 1.0f ) {
+		VectorCopy( tr.endpos, out );
+	}
+	SnapVector( out );
+	return qtrue;
+}
+
+/*
+===============
 CalcMuzzlePoint
 
 set muzzle location relative to pivoting eye
 ===============
 */
 void CalcMuzzlePoint( gentity_t *ent, int weapon, vec3_t forward, vec3_t right, vec3_t up, vec3_t muzzlePoint ) {
+	if ( G_VRMuzzleActive( ent, muzzlePoint ) ) {
+		return;
+	}
 	VectorCopy( ent->r.currentOrigin, muzzlePoint );
 	muzzlePoint[2] += ent->client->ps.viewheight;
 
@@ -1888,6 +1954,9 @@ void CalcMuzzlePoint( gentity_t *ent, int weapon, vec3_t forward, vec3_t right, 
 
 // Rafael - for activate
 void CalcMuzzlePointForActivate( gentity_t *ent, vec3_t forward, vec3_t right, vec3_t up, vec3_t muzzlePoint ) {
+	if ( G_VRMuzzleActive( ent, muzzlePoint ) ) {
+		return;
+	}
 	VectorCopy( ent->s.pos.trBase, muzzlePoint );
 	muzzlePoint[2] += ent->client->ps.viewheight;
 

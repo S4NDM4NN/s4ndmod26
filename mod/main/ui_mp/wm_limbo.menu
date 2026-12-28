@@ -341,15 +341,16 @@
 	itemDef {
 		name			window_limbo_name
 		visible			1
-		rect			12 185 170 14
+		rect			10 182 162 17
 		origin			ORIGIN_LIMBO_MODEL_WINDOW
 		forecolor		1 1 1 1
-		backcolor		.2 .2 .2 0
+		// a dark strip with a gold edge, so the name reads as a field you can tap to change
+		backcolor		.04 .1 .07 .85
 		outlinecolor		1 1 0 .5
 		type			ITEM_TYPE_EDITFIELD
- 		style			0
-   		border			0
-		bordercolor		0 0 0 0
+ 		style			WINDOW_STYLE_FILLED
+   		border			1
+		bordercolor		.9 .7 .1 .7
 		maxChars		16
 		text			"Name:"
 		cvar			"ui_name"
@@ -357,7 +358,7 @@
 		textscale		.25		
 		textalign		ITEM_ALIGN_LEFT		
 		textalignx		6
-		textaligny		12
+		textaligny		13
 //		mouseEnter		{ setitemcolor window_limbo_name bordercolor .7 .7 .7 1 }
 //		mouseExit		{ setitemcolor window_limbo_name bordercolor 1 1 0 0 }
 	}

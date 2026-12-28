@@ -1983,6 +1983,20 @@ void IN_Frame( void )
 	// update isFullscreen since it might of changed since the last vid_restart
 	cls.glconfig.isFullscreen = Cvar_VariableIntegerValue( "r_fullscreen" ) != 0;
 
+#ifdef __ANDROID__
+	{
+		// the soft keyboard is only up while something takes typing: a text field in a menu (the ui sets ui_textInput),
+		// the console, or the chat line
+		static qboolean textInput = qfalse;
+		qboolean wantText = ( Cvar_VariableIntegerValue( "ui_textInput" ) && ( Key_GetCatcher( ) & KEYCATCH_UI ) ) ||
+			( Key_GetCatcher( ) & ( KEYCATCH_CONSOLE | KEYCATCH_MESSAGE ) );
+		if ( wantText != textInput ) {
+			textInput = wantText;
+			if ( wantText ) SDL_StartTextInput( ); else SDL_StopTextInput( );
+		}
+	}
+#endif
+
 #ifdef __EMSCRIPTEN__
 	// In the browser the menus always follow the real pointer (no pointer lock until a game is
 	// on screen), so the page's own buttons - settings, fullscreen - can be clicked from a menu.
@@ -2110,6 +2124,9 @@ void IN_Init( void *windowData )
 	Cvar_SetValue( "com_unfocused",	!( appState & SDL_WINDOW_INPUT_FOCUS ) );
 	Cvar_SetValue( "com_minimized", appState & SDL_WINDOW_MINIMIZED );
 
+	joyInitTime = Sys_Milliseconds( );
+	joyInitRetries = 0;
+	joyReopens = 0;
 	IN_InitJoystick( );
 	Com_DPrintf( "------------------------------------\n" );
 }
@@ -2124,9 +2141,6 @@ void IN_Shutdown( void )
 	SDL_StopTextInput( );
 
 	IN_DeactivateMouse( Cvar_VariableIntegerValue( "r_fullscreen" ) != 0 );
-	joyInitTime = Sys_Milliseconds( );
-	joyInitRetries = 0;
-	joyReopens = 0;
 	mouseAvailable = qfalse;
 
 	IN_ShutdownJoystick( );

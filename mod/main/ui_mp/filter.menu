@@ -19,7 +19,7 @@ menuDef {
 	{
 		name			window
 		group			grpControlbutton
-		rect			0 40 235 150
+		rect			0 40 235 220
 		style			WINDOW_STYLE_FILLED
 		border			1
 		bordercolor		.5 .5 .5 .5
@@ -169,6 +169,41 @@ menuDef {
 	}
 
 	itemDef {
+		name			nameEntry
+		group			grpControls
+		type			ITEM_TYPE_YESNO
+		text			"Other Mods:"
+		cvar			"ui_browserShowAllMods"
+		rect			20 168 199 12
+		textalign		ITEM_ALIGN_RIGHT
+		textalignx		99
+		textaligny		10
+		textfont		UI_FONT_NORMAL
+		textscale		.25 		 
+		forecolor		1 1 1 1
+		style			WINDOW_STYLE_FILLED
+		backcolor		1 1 1 .07
+		visible			1
+	}
+
+	itemDef {
+		name			modnote
+		group			grpControls
+		text			"No lists only S4NDMoD servers. Yes also lists servers running other mods. You can only join a server if its mod has 64-bit binaries available."
+		type			ITEM_TYPE_TEXT
+		textfont		UI_FONT_NORMAL
+		textscale		.2
+		rect			20 184 199 50
+		autowrapped
+		textalign		ITEM_ALIGN_LEFT
+		textalignx		0
+		textaligny		10
+		forecolor		.8 .8 .5 1
+		visible			1
+		decoration
+	}
+
+	itemDef {
 		name			yes
 		text			"Ok"
 		type			ITEM_TYPE_BUTTON
@@ -177,7 +212,7 @@ menuDef {
 		style			WINDOW_STYLE_FILLED
 		border			1
 		bordercolor		.1 .1 .1 .25
-		rect			70 169 100 15
+		rect			70 239 100 15
 		textalign		1
 		textalignx		51		// center
 		textaligny		11

@@ -1340,6 +1340,11 @@ void SCR_DrawScreenField( stereoFrame_t stereoFrame ) {
 		VM_Call( uivm, UI_REFRESH, cls.realtime );
 	}
 
+#ifdef __ANDROID__
+	// on-screen touch controls (phones): only while playing with no menu up
+	CL_TouchDraw();
+#endif
+
 	// console draws next
 	Con_DrawConsole();
 

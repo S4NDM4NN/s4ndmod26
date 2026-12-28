@@ -2515,7 +2515,8 @@ endif
 
 ifeq ($(S4ND_ANDROID),1)
   Q3OBJ += \
-    $(B)/client/sdl_xr.o
+    $(B)/client/sdl_xr.o \
+    $(B)/client/cl_touch.o
 endif
 
 ifeq ($(PLATFORM),darwin)

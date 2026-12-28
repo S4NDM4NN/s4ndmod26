@@ -643,7 +643,7 @@ void wasm_exec(const char *text)
 EMSCRIPTEN_KEEPALIVE
 int wasm_touch_active(void)
 {
-	return clc.state == CA_ACTIVE &&
+	return clc.state == CA_ACTIVE && !CL_TouchSuppressed() &&
 		!( Key_GetCatcher() & ( KEYCATCH_CONSOLE | KEYCATCH_UI | KEYCATCH_MESSAGE ) );
 }
 

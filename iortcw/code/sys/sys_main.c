@@ -113,6 +113,9 @@ static void Sys_AndroidSetup( void )
 	SDL_SetHint( SDL_HINT_TOUCH_MOUSE_EVENTS, "0" );
 	// OpenXR keeps running while the activity is paused (focus changes); do not stall the main thread
 	SDL_SetHint( SDL_HINT_ANDROID_BLOCK_ON_PAUSE, "0" );
+	// SDL lists the phone's accelerometer as a joystick by default; the game would take it for a controller and the
+	// player would drift and spin with every tilt of the phone
+	SDL_SetHint( SDL_HINT_ACCELEROMETER_AS_JOYSTICK, "0" );
 
 	if ( ( p = SDL_AndroidGetInternalStoragePath() ) ) Q_strncpyz( androidInternal, p, sizeof( androidInternal ) );
 	if ( ( p = SDL_AndroidGetExternalStoragePath() ) ) Q_strncpyz( androidExternal, p, sizeof( androidExternal ) );

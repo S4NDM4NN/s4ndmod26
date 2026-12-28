@@ -920,6 +920,18 @@ void CL_JoystickEvent( int axis, int value, int time ) {
 
 /*
 =================
+CL_TouchSuppressed
+
+The on-screen touch controls (the browser page's and the Android ones) are hidden at the end of a match:
+the scoreboard and the play of the game run in the intermission state, where nothing can be steered.
+=================
+*/
+qboolean CL_TouchSuppressed( void ) {
+	return cl.snap.valid && cl.snap.ps.pm_type == PM_INTERMISSION;
+}
+
+/*
+=================
 CL_TouchLook
 
 Touch-screen look (the browser client's swipe area): a drag moves the view by how far the finger

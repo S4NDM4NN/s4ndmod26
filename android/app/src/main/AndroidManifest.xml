@@ -12,6 +12,7 @@
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.hardware.gamepad" android:required="false" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.VIBRATE" />
 
     <application android:label="S4NDMoD"
@@ -30,10 +31,24 @@
             <!-- Quest 2D panel: open large (the default is a small window) -->
             <layout android:defaultWidth="1920dp" android:defaultHeight="1100dp"
                 android:minWidth="640dp" android:minHeight="400dp" />
+            <!-- No LAUNCHER here (the setup activity is the icon), but the Quest decides "immersive VR app" from this category on the activity itself -->
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="com.oculus.intent.category.VR" />
+            </intent-filter>
+        </activity>
+        <!-- The app's entry point: gets the game files if they are missing, then starts the game (S4ndActivity). -->
+        <activity android:name=".S4ndSetupActivity"
+            android:exported="true"
+            android:configChanges="orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation"
+            android:screenOrientation="sensorLandscape">
+            <layout android:defaultWidth="1920dp" android:defaultHeight="1100dp"
+                android:minWidth="640dp" android:minHeight="400dp" />
+            <!-- A flat window on the Quest (a plain view is not shown inside a VR-category app), so the progress can be seen;
+                 the game itself (S4ndActivity) is the immersive app it starts. -->
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
-                <category android:name="com.oculus.intent.category.VR" />
             </intent-filter>
         </activity>
     </application>

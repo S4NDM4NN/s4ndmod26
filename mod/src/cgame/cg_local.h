@@ -1513,6 +1513,7 @@ extern vmCvar_t mp_item1;
 
 extern vmCvar_t cg_drawCompass;
 extern vmCvar_t cg_clientMarks;
+extern vmCvar_t cg_scoreGutter;     // scoreboard gutter icons: 0 one at a time, 1 star over the other icon, 2 star with the other icon as a badge (default)
 extern vmCvar_t cf_wstats;
 extern vmCvar_t cf_wtopshots;
 extern vmCvar_t cg_autoStatsDump;

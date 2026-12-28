@@ -459,27 +459,56 @@ static void WM_DrawClientScore( int x, int y, score_t *score, float *color, floa
 	maxchars = 17;
 	offset = 0;
 
-	// the end-of-round replay is about to show this player's play of the game: mark them with a star
-	if ( cg.snap->ps.pm_type == PM_INTERMISSION && score->client == cg.replayClientNum &&
-		 ( cg.replayPhase == REPLAY_PHASE_SCOREBOARD || cg.replayPhase == REPLAY_PHASE_COUNTDOWN ) ) {
-		// out in the gutter left of the row, so it does not push the marks and the name over
-		CG_DrawPic( tempx - 14, y + 2, 12, 12, cgs.media.replayStar );
-	}
+	// The gutter, left of the row (the frame starts 15 units left of x), holds the icons that used to push the marks
+	// and the name over: the objective carrier or the out-of-lives skull (a player has at most one of them), and,
+	// at the end of the round, the play-of-the-game star.  They share the same square; the star is drawn over the
+	// other icon, partly see-through so that one still shows.
+	{
+		qhandle_t below = 0;
+		qboolean star = qfalse;
 
-	if ( ci->team != TEAM_SPECTATOR ) {
-		if ( ci->powerups & ( ( 1 << PW_REDFLAG ) | ( 1 << PW_BLUEFLAG ) ) ) {
-			CG_DrawPic( tempx - 4, y - 4, 24, 24, trap_R_RegisterShader( "models/multiplayer/treasure/treasure" ) );
-			offset += 16;
-			tempx += 16;
-			maxchars -= 2;
+		if ( ci->team != TEAM_SPECTATOR ) {
+			if ( ci->powerups & ( ( 1 << PW_REDFLAG ) | ( 1 << PW_BLUEFLAG ) ) ) {
+				below = trap_R_RegisterShader( "models/multiplayer/treasure/treasure" );
+			} else if ( score->respawnsLeft == -2 ) {
+				below = cgs.media.scoreEliminatedShader;
+			}
 		}
+		if ( cg.snap->ps.pm_type == PM_INTERMISSION && score->client == cg.replayClientNum &&
+			 ( cg.replayPhase == REPLAY_PHASE_SCOREBOARD || cg.replayPhase == REPLAY_PHASE_COUNTDOWN ) ) {
+			star = qtrue;
+		}
+		if ( cg_scoreGutter.integer == 1 ) {
+			// the star over the other icon, same square, partly see-through so that one still shows
+			if ( below ) {
+				CG_DrawPic( tempx - 15, y + 1, 14, 14, below );
+			}
+			if ( star ) {
+				vec4_t see;
 
-		// draw the skull icon if out of lives
-		if ( score->respawnsLeft == -2 ) {
-			CG_DrawPic( tempx, y, 18, 18, cgs.media.scoreEliminatedShader );
-			offset += 18;
-			tempx += 18;
-			maxchars -= 2;
+				see[0] = see[1] = see[2] = 1.f;
+				see[3] = below ? 0.55f * fade : 1.f;
+				trap_R_SetColor( see );
+				CG_DrawPic( tempx - 15, y + 1, 14, 14, cgs.media.replayStar );
+				trap_R_SetColor( NULL );
+			}
+		} else if ( cg_scoreGutter.integer == 2 ) {
+			// the star fills the slot; the other icon is a small badge at its bottom right
+			if ( star ) {
+				CG_DrawPic( tempx - 14, y + 3, 12, 12, cgs.media.replayStar );
+				if ( below ) {
+					CG_DrawPic( tempx - 8, y + 9, 8, 8, below );
+				}
+			} else if ( below ) {
+				CG_DrawPic( tempx - 14, y + 3, 12, 12, below );
+			}
+		} else {
+			// one icon at a time: the star, else the objective or the skull
+			qhandle_t one = star ? cgs.media.replayStar : below;
+
+			if ( one ) {
+				CG_DrawPic( tempx - 15, y + 1, 14, 14, one );
+			}
 		}
 	}
 

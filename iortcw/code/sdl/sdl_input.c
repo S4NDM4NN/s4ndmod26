@@ -1010,6 +1010,7 @@ static void IN_GamepadMove( void )
 		qboolean pressed = IN_PadButton( SDL_CONTROLLER_BUTTON_A + i );
 		if (pressed != stick_state.buttons[i])
 		{
+			CL_NoteInput( CL_INPUT_PAD );
 #if SDL_VERSION_ATLEAST( 2, 0, 14 )
 			if ( i >= SDL_CONTROLLER_BUTTON_MISC1 ) {
 				Com_QueueEvent(in_eventTime, SE_KEY, K_PAD0_MISC1 + i - SDL_CONTROLLER_BUTTON_MISC1, pressed, 0, NULL);
@@ -1074,7 +1075,6 @@ static void IN_GamepadMove( void )
 	IN_InitControllerCvars();
 	if ( in_controllerLeanMod ) {
 		leanButton = Com_Clamp( 0, SDL_CONTROLLER_BUTTON_MAX - 1, in_controllerLeanMod->integer );
-			CL_NoteInput( CL_INPUT_PAD );
 	}
 
 	leanModifier = stick_state.buttons[leanButton];
@@ -1130,6 +1130,10 @@ static void IN_GamepadMove( void )
 	{
 		int axis = IN_PadAxis( SDL_CONTROLLER_AXIS_LEFTX + i );
 		int oldAxis = stick_state.oldaaxes[i];
+
+		if ( abs( axis ) > 12000 ) {
+			CL_NoteInput( CL_INPUT_PAD );
+		}
 
 		// Smoothly ramp from dead zone to maximum value
 		float f = ((float)abs(axis) / 32767.0f - in_joystickThreshold->value) / (1.0f - in_joystickThreshold->value);
@@ -1195,10 +1199,6 @@ static void IN_GamepadMove( void )
 
 				// positive to negative/neutral -> keyup if axis hasn't yet been set
 				if (posAnalog && !translatedAxesSet[posAxis] && oldAxis > 0 && axis <= 0)
-		if ( abs( axis ) > 12000 ) {
-			CL_NoteInput( CL_INPUT_PAD );
-		}
-
 				{
 					translatedAxes[posAxis] = 0;
 					translatedAxesSet[posAxis] = qtrue;
@@ -1684,6 +1684,7 @@ static void IN_ProcessEvents( void )
 		switch( e.type )
 		{
 			case SDL_KEYDOWN:
+				CL_NoteInput( CL_INPUT_KBM );
 				if ( e.key.repeat && Key_GetCatcher( ) == 0 )
 					break;
 
@@ -1748,7 +1749,6 @@ static void IN_ProcessEvents( void )
 								Com_QueueEvent( in_eventTime, SE_KEY, K_CONSOLE, qtrue, 0, NULL );
 								Com_QueueEvent( in_eventTime, SE_KEY, K_CONSOLE, qfalse, 0, NULL );
 							}
-				CL_NoteInput( CL_INPUT_KBM );
 							else
 								Com_QueueEvent( in_eventTime, SE_CHAR, utf32, 0, 0, NULL );
 						}
@@ -1760,6 +1760,7 @@ static void IN_ProcessEvents( void )
 			case SDL_FINGERDOWN:
 			case SDL_FINGERMOTION:
 			case SDL_FINGERUP:
+				CL_NoteInput( CL_INPUT_TOUCH );
 				{
 					int px = (int)( e.tfinger.x * cls.glconfig.vidWidth );
 					int py = (int)( e.tfinger.y * cls.glconfig.vidHeight );
@@ -1785,6 +1786,9 @@ static void IN_ProcessEvents( void )
 #endif
 
 			case SDL_MOUSEMOTION:
+				if ( e.motion.which != SDL_TOUCH_MOUSEID && ( e.motion.xrel || e.motion.yrel ) ) {
+					CL_NoteInput( CL_INPUT_KBM );
+				}
 				if( mouseActive )
 				{
 					if( !e.motion.xrel && !e.motion.yrel )
@@ -1795,6 +1799,9 @@ static void IN_ProcessEvents( void )
 
 			case SDL_MOUSEBUTTONDOWN:
 			case SDL_MOUSEBUTTONUP:
+				if ( e.button.which != SDL_TOUCH_MOUSEID ) {
+					CL_NoteInput( CL_INPUT_KBM );
+				}
 				{
 					int b;
 					switch( e.button.button )
@@ -1824,7 +1831,6 @@ static void IN_ProcessEvents( void )
 				}
 				break;
 
-				CL_NoteInput( CL_INPUT_TOUCH );
 			case SDL_CONTROLLERDEVICEADDED:
 			case SDL_CONTROLLERDEVICEREMOVED:
 				if (in_joystick->integer)
@@ -1850,9 +1856,6 @@ static void IN_ProcessEvents( void )
 							int width, height;
 
 							width = e.window.data1;
-				if ( e.motion.which != SDL_TOUCH_MOUSEID && ( e.motion.xrel || e.motion.yrel ) ) {
-					CL_NoteInput( CL_INPUT_KBM );
-				}
 							height = e.window.data2;
 
 #ifdef __EMSCRIPTEN__
@@ -1863,9 +1866,6 @@ static void IN_ProcessEvents( void )
 							if( cls.glconfig.isFullscreen )
 							{
 								break;
-				if ( e.button.which != SDL_TOUCH_MOUSEID ) {
-					CL_NoteInput( CL_INPUT_KBM );
-				}
 							}
 
 							// check if size actually changed

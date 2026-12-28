@@ -76,6 +76,28 @@ RUN printf '#pragma once\n#define MOD_BUILD_VERSION "S4NDMoD %s"\n' "${VERSION}"
     && mkdir -p /out \
     && /build/tools/ci/build-android-modules.sh /build /out /tmp/android-work
 
+# ── Android app (APK) ─────────────────────────────────────────────────────────
+# The whole app for phones and the Quest 3: the engine (libmain.so), the mod's three arm64 modules, SDL2, gl4es and the
+# OpenXR loader, packaged by gradle.  tools/local/build_android.sh does the work, as on a developer machine.  The APK
+# is debug-signed with the key kept in the base image, so a new build installs over the last one.  It is served by the
+# website (downloads/s4ndmod26.apk), not part of the game images.
+FROM repo.s4ndmod.com/s4ndmod/s4ndmod26-build-base:android-apk AS game-android-apk
+ARG VERSION=dev
+ENV ANDROID_WORK=/opt/android-work
+WORKDIR /build
+COPY iortcw /build/iortcw
+COPY mod /build/mod
+COPY omnibot /build/omnibot
+COPY third_party/zlib /build/third_party/zlib
+COPY android /build/android
+COPY tools/local/build_android.sh /build/tools/local/build_android.sh
+COPY tools/ci/build-android-modules.sh /build/tools/ci/build-android-modules.sh
+RUN printf '#pragma once\n#define MOD_BUILD_VERSION "S4NDMoD %s"\n' "${VERSION}" > mod/src/game/g_version.h \
+    && /build/tools/local/build_android.sh modules \
+    && /build/tools/local/build_android.sh client \
+    && /build/tools/local/build_android.sh apk \
+    && mkdir -p /out && cp "$ANDROID_WORK/apk/app/build/outputs/apk/debug/app-debug.apk" /out/s4ndmod26.apk
+
 # ── Windows 64-bit (iortcw Windows) ───────────────────────────────────────────
 FROM game-src-windows AS game-win-64
 ARG VERSION=dev
@@ -603,6 +625,8 @@ COPY --from=status-api-builder /out/status-api /usr/local/bin/status-api
 COPY --from=status-api-builder /out/accountsctl /usr/local/bin/accountsctl
 RUN chmod +x /entrypoint.sh /usr/local/bin/status-api /usr/local/bin/accountsctl
 COPY --from=client / /usr/share/nginx/html/
+# the Android app (phones and the Quest 3), built from this commit, so a preview of a PR has its own
+COPY --from=game-android-apk /out/s4ndmod26.apk /usr/share/nginx/html/downloads/s4ndmod26.apk
 # The launcher (and its signatures, which exist only for signed main-branch builds) belongs to the website, not the
 # game: a launcher change rebuilds this stage only.  The manifest advertises these binaries and a launcher whose own
 # sha256 differs is offered an update, so they must only change when the launcher's code does (see launcher-builder).

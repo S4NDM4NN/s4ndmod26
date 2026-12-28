@@ -67,3 +67,21 @@ FROM emscripten/emsdk:3.1.51 AS wasm-build-base
 RUN apt-get update && apt-get install -y --no-install-recommends \
     cmake git ca-certificates make python3 gcc ccache \
     && rm -rf /var/lib/apt/lists/*
+
+# ── Android build tooling: the mod's cgame/ui for arm64 (phones and the Quest) ───────────────────────────────
+# Only the NDK's arm64 C/C++ cross toolchain is kept (tools/ci/install-android-ndk.sh trims ~2 GB to ~320 MB),
+# which also keeps the pushed layer well under the registry's size limit.  The download, unzip and trim happen in one
+# RUN so the layer only holds the trimmed result.
+FROM debian:bullseye-slim AS android-build-base
+# Debian 11 (bullseye) is end-of-life: its packages moved to archive.debian.org and the normal mirror now
+# 404s on superseded security updates, so point apt at the archive.
+RUN printf 'deb http://archive.debian.org/debian bullseye main\ndeb http://archive.debian.org/debian-security bullseye-security main\n' > /etc/apt/sources.list \
+ && echo 'Acquire::Check-Valid-Until "false";' > /etc/apt/apt.conf.d/99archive
+ARG NDK_VERSION=r27c
+COPY tools/ci/install-android-ndk.sh /tmp/install-android-ndk.sh
+RUN apt-get update && apt-get install -y --no-install-recommends curl unzip ca-certificates bash zlib1g \
+    && rm -rf /var/lib/apt/lists/* \
+    && /tmp/install-android-ndk.sh "${NDK_VERSION}" /opt/android-ndk \
+    && rm -f /tmp/install-android-ndk.sh
+ENV ANDROID_NDK_HOME=/opt/android-ndk
+ENV ANDROID_API=29

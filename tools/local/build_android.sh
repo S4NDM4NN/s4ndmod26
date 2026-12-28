@@ -25,17 +25,9 @@ for h in $W/third_party/zlib/*.h; do cmp -s $h code/game/$(basename $h) || cp $h
 COMMON="S4ND_ANDROID=1 PLATFORM=linux ARCH=arm64 CC=$CC BUILD_STANDALONE=1 USE_INTERNAL_LIBS=0 BUILD_DIR=$S/eb"
 case "${1:-modules}" in
  modules) make -j16 $COMMON BUILD_CLIENT=0 BUILD_SERVER=0 BUILD_GAME_SO=1 BUILD_GAME_QVM=0 release > $S/modules.log 2>&1 || { grep -E "error|\*\*\*" $S/modules.log | head -30; exit 1; }
-  # cgame and ui follow mod/src/*/Jamfile (the mod's own q_shared.c etc.), not the engine Makefile's lists.
-  OUT=$S/eb/release-linux-arm64/main; M=$R/mod/src; MO=$S/modobj; rm -rf $MO; mkdir -p $MO/ui $MO/cgame $OUT
-  mod_build() { # name, defines+includes, sources...
-   local name=$1 flags=$2; shift 2; local objs="" f o
-   for f in "$@"; do o=$MO/$name/$(echo "$f" | tr '/.' '__').o
-     case $f in *.cpp) $CC++ -std=c++14 -c -Os -fPIC -fvisibility=hidden -w $flags -o $o $f ;; *) $CC -c -Os -fPIC -fvisibility=hidden -w $flags -o $o $f ;; esac &
-     objs="$objs $o"; done; wait
-   $CC++ -shared -o $OUT/$name.mp.arm64.so $objs -llog -ldl -lm
-  }
-  (cd $M/ui && mod_build ui "-DUI_EXPORTS -I../game -I../../main/ui_mp" ui_*.c ../game/bg_misc.c ../game/q_math.c ../game/q_shared.c)
-  (cd $M/cgame && mod_build cgame "-DCGAMEDLL -I../game -I../ui -I../../../omnibot/Common" ../game/bg_*.c cg_*.c *.cpp ../game/q_math.c ../game/q_shared.c ../ui/ui_shared.c)
+  # cgame and ui: the same script CI uses for the mod pk3
+  OUT=$S/eb/release-linux-arm64/main; mkdir -p $OUT
+  ANDROID_NDK_HOME=$NDK ANDROID_API=$API $R/tools/ci/build-android-modules.sh $R $OUT $S/modobj
  ;;
  client)
   # The engine is linked as libmain.so (SDL's Android activity loads it and calls SDL_main), so everything needs -fPIC.
@@ -47,7 +39,6 @@ case "${1:-modules}" in
     SDL_CFLAGS="-I$S/src/SDL2-2.30.9/include -I$S/gl4es-opt/include -I$S/src/OpenXR-SDK/include" SDL_LIBS="-L$S/sdl-build -lSDL2" release > $S/client.log 2>&1 || true
   grep -E "error:" $S/client.log | grep -v "undefined symbol: main" | head -30
   B=$S/eb/release-linux-arm64
-  cp -r $R/android/app/src/main/res/mipmap* $A/app/src/main/res/      # the S4NDMoD icon replaces SDL's default
   $CC++ -shared -o $S/libmain.so $(find $B/client $B/renderer $B/splines -name "*.o") $S/gl4es-opt/lib/libGL.a -L$S/sdl-build -lSDL2 -L$S/xr-build/src/loader -lopenxr_loader -llog -landroid -ldl -lm -lz -lGLESv2 -lEGL -Wl,--no-undefined
   echo $S/libmain.so ;;
 
@@ -56,6 +47,7 @@ case "${1:-modules}" in
   A=$S/apk; rm -rf $A; mkdir -p $A && cp -r $R/android/. $A/
   cp -r $S/src/SDL2-2.30.9/android-project/app/src/main/java/org $A/app/src/main/java/
   cp -r $S/src/SDL2-2.30.9/android-project/app/src/main/res/mipmap* $A/app/src/main/res/
+  cp -r $R/android/app/src/main/res/mipmap* $A/app/src/main/res/      # the S4NDMoD icon replaces SDL's default
   cp -r $S/src/SDL2-2.30.9/android-project/gradle $S/src/SDL2-2.30.9/android-project/gradlew $A/
   J=$A/app/jniLibs/arm64-v8a; mkdir -p $J
   cp $S/libmain.so $S/sdl-build/libSDL2.so $J/

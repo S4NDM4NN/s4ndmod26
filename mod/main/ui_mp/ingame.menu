@@ -270,7 +270,7 @@ itemDef {
 	forecolor .9 .9 .9 1
 	backcolor .3 .5 .2 .5
 	visible 1
-	action { open account_popmenu }
+	action { open account_ingame_popmenu }
 	mouseEnter { setitemcolor account backcolor .1 .2 .37 1 }
 	mouseExit { setitemcolor account backcolor .3 .5 .2 .5 }
 	}

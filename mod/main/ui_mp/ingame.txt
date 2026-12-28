@@ -7,7 +7,7 @@
 	loadMenu { "ui_mp/ingame_system.menu" }
 	loadMenu { "ui_mp/ingame_leave.menu" }
 	loadMenu { "ui_mp/ingame_callvote.menu" }
-	loadMenu { "ui_mp/account.menu" }
+	loadMenu { "ui_mp/account_ingame.menu" }
 
 	// NERVE - SMF
 	loadMenu { "ui_mp/wm_limbo.menu" }

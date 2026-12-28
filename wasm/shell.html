@@ -199,16 +199,22 @@
       #touchControls .tcBtn.small { width: calc(var(--tcBtn) * 0.8); height: calc(var(--tcBtn) * 0.8); font-size: 11px; }
       /* right hand: Jump where the thumb rests (the rest of the right side is swipe-to-look and tap-to-fire),
          Crouch just below it, Reload up-left of it, weapon switch on the right edge */
-      #touchControls #tcJump { right: 25vmin; bottom: 30vmin; width: calc(var(--tcBtn) * 1.4); height: calc(var(--tcBtn) * 1.4); font-size: 14px; }
-      #touchControls #tcCrouch { right: 25vmin; bottom: 9vmin; }
-      #touchControls #tcReload { right: 46vmin; bottom: 40vmin; }
-      #touchControls #tcNext { right: 8vmin; bottom: 42vmin; }
-      #touchControls #tcPrev { right: 8vmin; bottom: 56vmin; }
+      /* the same layout as the Android app's controls (cl_touch.c): centres measured from the screen edges */
+      #touchControls #tcJump { right: calc(28vmin + var(--tcBtn) * 0.7); bottom: calc(28vmin + var(--tcBtn) * 0.7); width: calc(var(--tcBtn) * 1.4); height: calc(var(--tcBtn) * 1.4); font-size: 14px; }
+      #touchControls #tcCrouch { right: calc(8vmin + var(--tcBtn) * 0.5); bottom: calc(24vmin + var(--tcBtn) * 0.5); }
+      #touchControls #tcReload { right: 58vmin; bottom: 38vmin; }
+      #touchControls #tcNext { right: calc(8vmin + var(--tcBtn) * 0.4); bottom: calc(42vmin + var(--tcBtn) * 0.4); }
+      #touchControls #tcPrev { right: calc(8vmin + var(--tcBtn) * 0.4); bottom: calc(56vmin + var(--tcBtn) * 0.4); }
+      #touchControls #tcDrop { right: calc(8vmin + var(--tcBtn) * 0.4); bottom: calc(70vmin + var(--tcBtn) * 0.4); }
       #touchControls #tcLeanL { right: auto; left: 15vmin; bottom: 9vmin; transform: translate(-50%, 50%); }
       #touchControls #tcLeanR { right: auto; left: 29vmin; bottom: 9vmin; transform: translate(-50%, 50%); }
       #touchControls #tcUse { right: auto; left: 28vmin; bottom: 61vmin; transform: translate(-50%, 50%); }
+      /* beside Use: the left thumb scopes in, the right one fires; only one of the two ever shows */
+      #touchControls #tcScope, #touchControls #tcBinoc { right: auto; left: calc(28vmin + var(--tcBtn) * 1.04); bottom: 61vmin; transform: translate(-50%, 50%); display: none; }
+      #touchControls #tcScope.show, #touchControls #tcBinoc.show { display: block; }
       #touchControls #tcMenu { right: auto; left: 12px; top: 12px; bottom: auto; transform: none; }
       #touchControls #tcLimbo { right: auto; left: calc(12px + var(--tcBtn) * 0.8 + 10px); top: 12px; bottom: auto; transform: none; }
+      #touchControls #tcScore { right: auto; left: calc(12px + (var(--tcBtn) * 0.8 + 10px) * 2); top: 12px; bottom: auto; transform: none; }
 
       #settingsPanel {
         position: fixed;
@@ -461,6 +467,10 @@
       <button id="tcNext" class="tcBtn small" type="button">Wpn &#9660;</button>
       <button id="tcMenu" class="tcBtn small" type="button">Menu</button>
       <button id="tcLimbo" class="tcBtn small" type="button">Limbo</button>
+      <button id="tcScore" class="tcBtn small" type="button">Score</button>
+      <button id="tcDrop" class="tcBtn small" type="button">Drop</button>
+      <button id="tcScope" class="tcBtn small" type="button">Scope</button>
+      <button id="tcBinoc" class="tcBtn small" type="button">Binoc</button>
       <button id="tcLeanL" class="tcBtn small" type="button">&#8630; Lean</button>
       <button id="tcLeanR" class="tcBtn small" type="button">Lean &#8631;</button>
       <button id="tcUse" class="tcBtn small" type="button">Use</button>
@@ -571,6 +581,8 @@
               if (window.Module && Module._settingsOpen && t && t.closest && t.closest('#settingsPanel')) return;
               return listener.apply(this, arguments);
             }
+            // the phone keyboard's text proxy (see the touch controls below) feeds the engine itself
+            if (t && t.id === 'tcTextProxy') return;
             if (window.Module && Module._settingsOpen &&
                 (Module._listeningForBind ||
                  (t && (t.tagName === 'TEXTAREA' || t.tagName === 'INPUT') &&
@@ -2452,6 +2464,10 @@
       button('tcNext', function () { cmd('weapnext'); });
       button('tcMenu', function () { call('wasm_touch_menu', null, [], []); });
       button('tcLimbo', function () { cmd('OpenLimboMenu'); });
+      button('tcScore', function () { cmd('+scores'); }, function () { cmd('-scores'); });   // hold for the scoreboard
+      button('tcDrop', function () { cmd('+dropweapon'); }, function () { cmd('-dropweapon'); });
+      button('tcScope', function () { cmd('weapalt'); });
+      button('tcBinoc', function () { cmd('+zoom'); }, function () { cmd('-zoom'); });
 
       // Aim assist: touch look goes through the controller path, so the engine's controller aim assist (slowdown and a
       // gentle pull toward an enemy near the crosshair) already applies.  A thumb is less precise than a stick, so once
@@ -2492,14 +2508,79 @@
           var menu = call('wasm_get_cvar', 'string', ['string'], ['cl_menuAbs']) === '1';
           a = (window.Module && Module._connected && !menu) ? 1 : 0;
         }
-        var on = !!a && !(window.Module && Module._settingsOpen);
+        var on = !!a && !(window.Module && Module._settingsOpen) && !(lastPadAt > lastTouchAt);
         if (dbg) dbg.textContent = 'touch: coarse=' + matchMedia('(pointer: coarse)').matches + ' active=' + a + ' connected=' + (window.Module && Module._connected) + ' shown=' + on + ' err=' + lastErr;
+        if (on) {
+          // Scope / Binoc only exist when they would do something (class and weapon), as in the Android app
+          var ex = call('wasm_touch_extras', 'number', [], []) | 0;
+          document.getElementById('tcScope').classList.toggle('show', !!(ex & 1));
+          document.getElementById('tcBinoc').classList.toggle('show', !!(ex & 2));
+        }
         if (on === active) return;
         active = on;
         root.classList.toggle('show', on);
         if (on) tuneAimAssist();
         if (!on) releaseAll();
       }, 200);
+      // A gamepad that is being used replaces the on-screen controls; a touch brings them back.  (The browser lists a
+      // pad only after its first button press, so "connected" and "in use" are the same thing here.)
+      var lastTouchAt = 0, lastPadAt = 0;
+      window.addEventListener('touchstart', function () { lastTouchAt = Date.now(); }, { capture: true, passive: true });
+      window.addEventListener('gamepadconnected', function () { lastPadAt = Date.now(); });
+      setInterval(function () {
+        var pads = navigator.getGamepads ? navigator.getGamepads() : [];
+        for (var i = 0; i < pads.length; i++) {
+          var p = pads[i];
+          if (!p || !p.connected) continue;
+          var used = false, j;
+          for (j = 0; j < p.buttons.length && !used; j++) used = p.buttons[j].pressed;
+          for (j = 0; j < p.axes.length && !used; j++) used = Math.abs(p.axes[j]) > 0.5;
+          if (used) { lastPadAt = Date.now(); break; }
+        }
+      }, 50);
+
+      // The phone's on-screen keyboard.  The game draws its own text fields, which the browser knows nothing about, so
+      // no keyboard comes up for them.  A tiny invisible text input stands in: it is focused (which raises the
+      // keyboard) while the engine wants typing, and what is typed in it is passed on to the engine as characters.
+      var kb = document.createElement('input');
+      kb.type = 'text'; kb.id = 'tcTextProxy';
+      kb.setAttribute('autocomplete', 'off'); kb.setAttribute('autocorrect', 'off'); kb.setAttribute('autocapitalize', 'off');
+      kb.setAttribute('spellcheck', 'false'); kb.setAttribute('enterkeyhint', 'done'); kb.setAttribute('aria-hidden', 'true');
+      kb.tabIndex = -1;
+      kb.style.cssText = 'position:fixed;left:0;bottom:0;width:1px;height:1px;opacity:0;border:0;padding:0;margin:0;font-size:16px;pointer-events:none;z-index:-1';
+      document.body.appendChild(kb);
+      // The input always holds some padding, so a backspace has something to delete and shows up as a change.  Each
+      // change is compared with the last value: characters that went are backspaces, characters that came are typed.
+      var PAD = '          ', prevVal = PAD, kbOn = false;
+      function resetProxy() { kb.value = PAD; prevVal = PAD; try { kb.setSelectionRange(PAD.length, PAD.length); } catch (e) { /* ignore */ } }
+      kb.addEventListener('input', function (e) {
+        var v = kb.value, i = 0;
+        while (i < prevVal.length && i < v.length && prevVal.charAt(i) === v.charAt(i)) i++;
+        for (var k = prevVal.length; k > i; k--) call('wasm_text_key', null, ['number'], [1]);
+        Array.from(v.slice(i)).forEach(function (ch) { call('wasm_text_char', null, ['number'], [ch.codePointAt(0)]); });
+        prevVal = v;
+        if (!e.isComposing && (v.length < 4 || v.length > 64)) resetProxy();
+      });
+      kb.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') { e.preventDefault(); call('wasm_text_key', null, ['number'], [2]); }
+        else if (e.key === 'Escape') { e.preventDefault(); call('wasm_text_key', null, ['number'], [3]); }
+      });
+      kb.addEventListener('blur', function () { kbOn = false; });
+      function wantsText() { return (call('wasm_wants_text', 'number', [], []) | 0) !== 0; }
+      function raiseKeyboard() { resetProxy(); kb.focus({ preventScroll: true }); kbOn = true; }
+      // The engine opens a text field a frame after the tap that picked it, so after every tap on the game, watch for
+      // that for a moment: the keyboard only comes up if the focus happens while the tap still counts as a user action.
+      window.addEventListener('touchend', function () {
+        if (kbOn || !(window.Module && Module.calledRun)) return;   // (not before the engine is running)
+        var until = Date.now() + 1500;
+        (function tick() {
+          if (kbOn) return;
+          if (wantsText()) { raiseKeyboard(); return; }
+          if (Date.now() < until) requestAnimationFrame(tick);
+        })();
+      }, { passive: true });
+      setInterval(function () { if (kbOn && !wantsText()) { kb.blur(); kbOn = false; } }, 200);
+
       // force-show hook for tests / ?touch=1 without an engine
       window._touchControlsForceShow = function (on) { active = on; root.classList.toggle('show', on); };
       }

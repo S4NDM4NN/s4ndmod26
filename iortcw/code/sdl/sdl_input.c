@@ -1922,6 +1922,11 @@ static void IN_ProcessEvents( void )
 
 			case SDL_CONTROLLERDEVICEADDED:
 			case SDL_CONTROLLERDEVICEREMOVED:
+#ifdef __ANDROID__
+				// a controller that is plugged in replaces the on-screen controls (a touch brings them back);
+				// unplugging the last one brings them back
+				CL_NoteInput( e.type == SDL_CONTROLLERDEVICEADDED ? CL_INPUT_PAD : CL_INPUT_TOUCH );
+#endif
 				joyReopens = 0;
 				if (in_joystick->integer)
 					IN_InitJoystick();

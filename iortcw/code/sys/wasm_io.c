@@ -671,6 +671,55 @@ void wasm_touch_look(float dx, float dy)
 	CL_TouchLook( dx, dy );
 }
 
+// Which of the class-specific buttons the page shows: bit 0 Scope (a soldier holding the Mauser), bit 1 Binoc (a
+// lieutenant with binoculars).  Same rules as the Android controls (cl_touch.c).
+EMSCRIPTEN_KEEPALIVE
+int wasm_touch_extras(void)
+{
+	const playerState_t *ps;
+	int bits = 0;
+
+	if ( !cl.snap.valid ) {
+		return 0;
+	}
+	ps = &cl.snap.ps;
+	if ( ps->stats[STAT_PLAYER_CLASS] == PC_SOLDIER && ( ps->weapon == WP_MAUSER || ps->weapon == WP_SNIPERRIFLE ) ) {
+		bits |= 1;
+	}
+	if ( ps->stats[STAT_PLAYER_CLASS] == PC_LT && ( ps->stats[STAT_KEYS] & ( 1 << INV_BINOCS ) ) ) {
+		bits |= 2;
+	}
+	return bits;
+}
+
+// 1 while something takes typed text: a text field in a menu (the ui sets ui_textInput), the console or the chat
+// line.  The page raises the phone's on-screen keyboard while this is set (same rule as the Android client).
+EMSCRIPTEN_KEEPALIVE
+int wasm_wants_text(void)
+{
+	return ( Cvar_VariableIntegerValue( "ui_textInput" ) && ( Key_GetCatcher() & KEYCATCH_UI ) ) ||
+		( Key_GetCatcher() & ( KEYCATCH_CONSOLE | KEYCATCH_MESSAGE ) );
+}
+
+// Text from the page's on-screen keyboard (a phone keyboard sends no key events the engine could read): one
+// character, as a Unicode code point, and the three editing keys (1 = backspace, 2 = enter, 3 = escape).
+EMSCRIPTEN_KEEPALIVE
+void wasm_text_char(int codepoint)
+{
+	if ( codepoint >= 32 ) {
+		Com_QueueEvent( 0, SE_CHAR, codepoint, 0, 0, NULL );
+	}
+}
+
+EMSCRIPTEN_KEEPALIVE
+void wasm_text_key(int which)
+{
+	int key = which == 1 ? K_BACKSPACE : ( which == 3 ? K_ESCAPE : K_ENTER );
+
+	Com_QueueEvent( 0, SE_KEY, key, qtrue,  0, NULL );
+	Com_QueueEvent( 0, SE_KEY, key, qfalse, 0, NULL );
+}
+
 EMSCRIPTEN_KEEPALIVE
 void wasm_touch_menu(void)
 {

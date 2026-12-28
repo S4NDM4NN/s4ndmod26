@@ -485,11 +485,20 @@ void CL_TouchOverlayPress( void ) {
 
 /* ---- drawing (screen pixels) ---- */
 
+static qhandle_t discShader;
+
 static void TouchDisc( float cx, float cy, float r, const vec4_t color ) {
 	int n, i;
 	float top;
 
 	if ( r < 1.0f ) {
+		return;
+	}
+	// One textured quad per disc (gfx/s4nd/touch_disc, in the mod pk3).  The row-by-row fallback below is hundreds of
+	// draw calls per frame, which a browser (every GL call crosses into JavaScript) cannot keep up with.
+	if ( discShader ) {
+		re.SetColor( color );
+		re.DrawStretchPic( cx - r, cy - r, 2.0f * r, 2.0f * r, 0, 0, 1, 1, discShader );
 		return;
 	}
 	// rows of about 2 pixels, snapped to whole pixels and exactly adjacent (no gaps, no overlap, so a
@@ -557,6 +566,7 @@ void CL_TouchDraw( void ) {
 	qboolean active = CL_TouchActive();
 	int i;
 
+	discShader = re.RegisterShaderNoMip( "gfx/s4nd/touch_disc" );
 	if ( fire.offAt && Sys_Milliseconds() >= fire.offAt ) {
 		fire.offAt = 0;
 		FireOff();

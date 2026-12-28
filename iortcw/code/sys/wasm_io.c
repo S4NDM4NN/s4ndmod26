@@ -692,6 +692,34 @@ int wasm_touch_extras(void)
 	return bits;
 }
 
+// 1 while something takes typed text: a text field in a menu (the ui sets ui_textInput), the console or the chat
+// line.  The page raises the phone's on-screen keyboard while this is set (same rule as the Android client).
+EMSCRIPTEN_KEEPALIVE
+int wasm_wants_text(void)
+{
+	return ( Cvar_VariableIntegerValue( "ui_textInput" ) && ( Key_GetCatcher() & KEYCATCH_UI ) ) ||
+		( Key_GetCatcher() & ( KEYCATCH_CONSOLE | KEYCATCH_MESSAGE ) );
+}
+
+// Text from the page's on-screen keyboard (a phone keyboard sends no key events the engine could read): one
+// character, as a Unicode code point, and the three editing keys (1 = backspace, 2 = enter, 3 = escape).
+EMSCRIPTEN_KEEPALIVE
+void wasm_text_char(int codepoint)
+{
+	if ( codepoint >= 32 ) {
+		Com_QueueEvent( 0, SE_CHAR, codepoint, 0, 0, NULL );
+	}
+}
+
+EMSCRIPTEN_KEEPALIVE
+void wasm_text_key(int which)
+{
+	int key = which == 1 ? K_BACKSPACE : ( which == 3 ? K_ESCAPE : K_ENTER );
+
+	Com_QueueEvent( 0, SE_KEY, key, qtrue,  0, NULL );
+	Com_QueueEvent( 0, SE_KEY, key, qfalse, 0, NULL );
+}
+
 EMSCRIPTEN_KEEPALIVE
 void wasm_touch_menu(void)
 {

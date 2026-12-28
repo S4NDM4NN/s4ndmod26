@@ -52,6 +52,11 @@ static SDL_Joystick *stick = NULL;
 // substring (cvar j_drone_device) rather than index, which shifts on replug.
 static SDL_Joystick *droneStick = NULL;
 static int droneIndex = -1;
+// the device index `stick` was opened from, and when IN_Init last ran (see IN_CheckJoystick)
+static int stickIndex = -1;
+static int joyInitTime;
+static int joyInitRetries;
+static int joyReopens;
 static cvar_t *j_drone_device = NULL;
 
 // default j_drone_device: comma-separated name fragments of common RC
@@ -662,6 +667,7 @@ static void IN_InitJoystick( void )
 	stick = NULL;
 	droneStick = NULL;
 	droneIndex = -1;
+	stickIndex = -1;
 	gamepad = NULL;
 	memset(&stick_state, '\0', sizeof (stick_state));
 
@@ -734,7 +740,7 @@ static void IN_InitJoystick( void )
 	if( in_joystickNo->integer < 0 || in_joystickNo->integer >= total )
 		Cvar_Set( "in_joystickNo", "0" );
 
-	in_joystickUseAnalog = Cvar_Get( "in_joystickUseAnalog", "0", CVAR_ARCHIVE );
+	in_joystickUseAnalog = Cvar_Get( "in_joystickUseAnalog", "1", CVAR_ARCHIVE );
 
 	// the gamepad is in_joystickNo, unless that is the drone radio: then use
 	// the first other device (if any), so plugging in a radio never steals
@@ -761,6 +767,7 @@ static void IN_InitJoystick( void )
 		Com_DPrintf( "No joystick opened: %s\n", SDL_GetError() );
 		return;
 	}
+	stickIndex = mainNo;
 
 #ifdef __EMSCRIPTEN__
 	// Emscripten's SDL2 port builds each browser gamepad's GUID from raw
@@ -886,6 +893,63 @@ static void IN_ShutdownJoystick( void )
 
 	SDL_QuitSubSystem(SDL_INIT_GAMECONTROLLER);
 	SDL_QuitSubSystem(SDL_INIT_JOYSTICK);
+}
+
+/*
+===============
+IN_CheckJoystick
+
+A controller that is plugged in must work from the start, without "in_restart" (or "exec
+controller.cfg", which ends with one).  On Windows SDL can list a controller only a moment after
+the joystick subsystem starts (HIDAPI/RawInput devices), or open it first as a plain joystick before
+it knows it is a game controller; either way the pad stayed dead until an in_restart.  So while
+in_joystick is on and no game controller is open, once a second: open it again when SDL now lists
+one we have not opened (or the device we opened has become a game controller), and during the first
+10 s after IN_Init, when SDL lists no device at all, restart the joystick subsystem (what in_restart
+does) up to 3 times.  Plugging a pad in later is handled by the device-added events.
+===============
+*/
+static void IN_CheckJoystick( void )
+{
+	static int nextCheck;
+	int now, total, others;
+
+	if ( gamepad )
+		joyReopens = 0;
+	if ( !in_joystick || !in_joystick->integer || gamepad || joyReopens >= 5 )
+		return;
+
+	now = Sys_Milliseconds( );
+	if ( now - nextCheck < 0 )
+		return;
+	nextCheck = now + 1000;
+
+	if ( !SDL_WasInit( SDL_INIT_JOYSTICK ) || !SDL_WasInit( SDL_INIT_GAMECONTROLLER ) )
+		return;
+
+	total = SDL_NumJoysticks( );
+	others = total - ( droneStick ? 1 : 0 );
+
+	if ( ( !stick && others > 0 ) || ( stick && stickIndex >= 0 && stickIndex < total && SDL_IsGameController( stickIndex ) ) )
+	{
+		// (gives up after 5 tries that open no game controller; a device added or removed, or an
+		// in_restart, starts counting again)
+		joyReopens++;
+		Com_DPrintf( "Controller listed but not open, opening it (%d)\n", joyReopens );
+		IN_InitJoystick( );
+		return;
+	}
+
+#ifndef __EMSCRIPTEN__
+	// (a browser lists a pad only after its first button press, so there is nothing to retry there)
+	if ( total == 0 && now - joyInitTime < 10000 && joyInitRetries < 3 )
+	{
+		joyInitRetries++;
+		Com_DPrintf( "No controller listed yet, restarting the joystick subsystem (%d)\n", joyInitRetries );
+		IN_ShutdownJoystick( );
+		IN_InitJoystick( );
+	}
+#endif
 }
 
 
@@ -1833,6 +1897,7 @@ static void IN_ProcessEvents( void )
 
 			case SDL_CONTROLLERDEVICEADDED:
 			case SDL_CONTROLLERDEVICEREMOVED:
+				joyReopens = 0;
 				if (in_joystick->integer)
 					IN_InitJoystick();
 				break;
@@ -1840,6 +1905,7 @@ static void IN_ProcessEvents( void )
 			case SDL_JOYDEVICEADDED:
 			case SDL_JOYDEVICEREMOVED:
 				// a radio isn't an SDL game controller, so it only shows up here
+				joyReopens = 0;
 				if (in_joystick->integer)
 					IN_InitJoystick();
 				break;
@@ -1908,6 +1974,7 @@ void IN_Frame( void )
 {
 	qboolean loading;
 
+	IN_CheckJoystick( );
 	IN_JoyMove( );
 
 	// If not DISCONNECTED (main menu) or ACTIVE (in game), we're loading
@@ -2019,7 +2086,7 @@ void IN_Init( void *windowData )
 	Cvar_Get( "cl_menuAbsX", "0", CVAR_TEMP );
 	Cvar_Get( "cl_menuAbsY", "0", CVAR_TEMP );
 
-	in_joystick = Cvar_Get( "in_joystick", "0", CVAR_ARCHIVE|CVAR_LATCH );
+	in_joystick = Cvar_Get( "in_joystick", "1", CVAR_ARCHIVE|CVAR_LATCH );
 	in_joystickThreshold = Cvar_Get( "joy_threshold", "0.10", CVAR_ARCHIVE );
 	// pixels/frame of virtual-cursor movement at full right-stick tilt,
 	// used only while a menu (including Limbo) has KEYCATCH_UI focus -
@@ -2057,6 +2124,9 @@ void IN_Shutdown( void )
 	SDL_StopTextInput( );
 
 	IN_DeactivateMouse( Cvar_VariableIntegerValue( "r_fullscreen" ) != 0 );
+	joyInitTime = Sys_Milliseconds( );
+	joyInitRetries = 0;
+	joyReopens = 0;
 	mouseAvailable = qfalse;
 
 	IN_ShutdownJoystick( );

@@ -2455,6 +2455,12 @@ void Com_GameRestart(int checksumFeed, qboolean disconnect)
 		// Clean out any user and VM created cvars
 		Cvar_Restart(qtrue);
 		Com_ExecuteCfg();
+#ifndef DEDICATED
+		// The cvars were just reset and default.cfg ran "unbindall": a mod folder with no saved config
+		// of its own (the first time a player joins a server running it) would leave the controller
+		// switched off and unbound, as at a first start; fill the same defaults as Com_Init does.
+		CL_MigrateJoystickDefaults();
+#endif
 
 		if(disconnect)
 		{

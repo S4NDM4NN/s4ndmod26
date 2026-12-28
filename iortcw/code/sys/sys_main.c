@@ -95,6 +95,8 @@ static char androidExternal[MAX_OSPATH];
 
 const char *Sys_AndroidInternalPath( void ) { return androidInternal; }
 
+#include "sys_android_account.c"
+
 /*
  * Retail paks and the mod pk3 go in the app's shared-storage files dir
  * (/sdcard/Android/data/<pkg>/files, writable over adb).  The game modules ship in the APK as
@@ -147,6 +149,22 @@ static void Sys_AndroidSetup( void )
 	}
 }
 #endif
+
+/*
+=================
+Sys_OpenWebPage
+
+Opens an address in the system's browser (the phone's, on Android).  Only for https addresses the game itself builds.
+=================
+*/
+void Sys_OpenWebPage( const char *url )
+{
+#ifndef DEDICATED
+	if ( Q_strncmp( url, "https://", 8 ) == 0 && SDL_OpenURL( url ) != 0 ) {
+		Com_Printf( "Could not open the browser: %s\n", SDL_GetError( ) );
+	}
+#endif
+}
 
 /*
 =================

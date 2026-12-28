@@ -2009,6 +2009,7 @@ void IN_Frame( void )
 	cls.glconfig.isFullscreen = Cvar_VariableIntegerValue( "r_fullscreen" ) != 0;
 
 #ifdef __ANDROID__
+	Sys_AndroidAccountFrame( );
 	{
 		// the soft keyboard is only up while something takes typing: a text field in a menu (the ui sets ui_textInput),
 		// the console, or the chat line

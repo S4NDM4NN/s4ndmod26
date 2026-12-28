@@ -4163,6 +4163,73 @@ int CL_LastInputKind( void ) {
 	return cl_lastInput;
 }
 
+/*
+===============
+CL_OpenAccount_f
+
+Opens the s4ndmod.com account page in the browser: where a player signs in (or makes an account) and gets the code
+that /link takes.  The address is fixed here; nothing from a server or a menu can change it.
+===============
+*/
+static void CL_OpenAccount_f( void ) {
+	Sys_OpenWebPage( "https://s4ndmod.com/account/" );
+}
+
+/*
+===============
+CL_OpenStats_f
+
+Opens the player's page on s4ndmod.com: their account's if the app knows which one this install is linked to, else the page
+for this install's player key (the site shows a linked key's whole account), else the stats front page.  The address is
+built here; the name and key are cut down to the characters they are made of.
+===============
+*/
+static void CL_OpenStats_f( void ) {
+	char url[256], user[64], key[64], enc[200];
+	const char *p, *who = NULL, *how = NULL;
+	char *o = enc;
+
+	Cvar_VariableStringBuffer( "ui_acctUser", user, sizeof( user ) );
+	Cvar_VariableStringBuffer( "ui_acctKey", key, sizeof( key ) );
+	if ( user[0] ) {
+		who = user, how = "u";
+	} else if ( key[0] ) {
+		who = key, how = "id";
+	}
+	if ( !who ) {
+		Sys_OpenWebPage( "https://s4ndmod.com/stats.html" );
+		return;
+	}
+	for ( p = who; *p && o < enc + sizeof( enc ) - 4; p++ ) {
+		if ( ( *p >= '0' && *p <= '9' ) || ( *p >= 'a' && *p <= 'z' ) || ( *p >= 'A' && *p <= 'Z' ) || *p == '-' || *p == '_' || *p == '.' ) {
+			*o++ = *p;
+		} else {
+			Com_sprintf( o, 4, "%%%02X", (unsigned char)*p );
+			o += 3;
+		}
+	}
+	*o = 0;
+	Com_sprintf( url, sizeof( url ), "https://s4ndmod.com/player.html?%s=%s", how, enc );
+	Sys_OpenWebPage( url );
+}
+
+/*
+===============
+CL_AccountLogin_f
+
+Signs this install in to s4ndmod.com the way the launcher does (the browser opens the approval page) and links the
+player key to the account.  Only the Android app can do it itself; elsewhere the launcher does, and this opens the page.
+===============
+*/
+static void CL_AccountLogin_f( void ) {
+#ifdef __ANDROID__
+	Sys_AndroidAccountStart();
+#else
+	Cvar_Set( "ui_acctStatus", "Use the launcher to sign in. The account page is open in your browser." );
+	Sys_OpenWebPage( "https://s4ndmod.com/account/" );
+#endif
+}
+
 void CL_SetPlatformVR( qboolean vr ) {
 	if ( !cl_platform || cl_platformVR == vr ) {
 		return;
@@ -4504,6 +4571,9 @@ void CL_Init( void ) {
 //	Cmd_AddCommand( "cld", CL_ClientDamageCommand );
 
 	Cmd_AddCommand( "startSingleplayer", CL_startSingleplayer_f );      // NERVE - SMF
+	Cmd_AddCommand( "openaccount", CL_OpenAccount_f );
+	Cmd_AddCommand( "accountlogin", CL_AccountLogin_f );
+	Cmd_AddCommand( "openstats", CL_OpenStats_f );
 
 	Cmd_AddCommand( "setRecommended", CL_SetRecommended_f );
 

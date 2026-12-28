@@ -4,8 +4,20 @@ import org.libsdl.app.SDLActivity;
 
 public class S4ndActivity extends SDLActivity {
     @Override
+    protected void onCreate(android.os.Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        // the menus show who this phone is linked as; the engine picks it up on its first frames
+        S4ndAccount.publishInfo(this);
+    }
+
+    @Override
     protected String[] getLibraries() {
         return new String[] { "c++_shared", "openxr_loader", "SDL2", "main" };
+    }
+
+    // The engine's "accountlogin" command (sys_android_account.c) calls this: the app, not the engine, makes the web requests.
+    public void accountSignIn() {
+        S4ndAccount.signIn(this);
     }
 
     // Passed to the engine as its command line (argv[1..]).

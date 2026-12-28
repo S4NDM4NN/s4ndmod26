@@ -632,21 +632,39 @@ itemDef {
     }
 
 itemDef {
-		name window
-		text "www.s4ndmod.com"
+		name accountline
+		cvar "ui_acctLine"
 		type 0
 		style 0	
 		textstyle 6
+		rect 475 450 170 14 
+		textalign 0
+		textfont UI_FONT_NORMAL
+		textscale .2
+		textalignx 2
+		textaligny 10
+		forecolor 1 .85 .4 1
+		visible 1 
+		decoration
+    }
+
+	itemDef {
+		name accountbtn
+		text "ACCOUNT"
+		type 1
+		style 0	
+		textstyle 6
 		rect 475 465 170 14 
-		autowrapped
 		textalign 0
 		textfont UI_FONT_NORMAL
 	textscale .2552
 		textalignx 2
 		textaligny 10
 		textfont UI_FONT_NORMAL
-		forecolor 0.961 0 0 1
+		forecolor 0.961 0.35 0.2 1
 		visible 1 
-		decoration
+		action { play "sound/misc/zap.wav" ; open account_popmenu }
+		mouseEnter { setitemcolor accountbtn forecolor 1 .85 .3 1 }
+		mouseExit { setitemcolor accountbtn forecolor 0.961 0.35 0.2 1 }
     }
 }

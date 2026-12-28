@@ -452,6 +452,37 @@ void CL_TouchEvent( int type, int id, float x, float y ) {
 	f->owner = OWN_NONE;
 }
 
+/*
+===============
+Menu button over an open in-game menu
+
+The Menu button opens the in-game menu; while a menu is up the same spot shows "Close", drawn over the menu, and a
+tap on it closes the menu again.  (The Menu button itself is under the menu then.)
+===============
+*/
+static qboolean TouchOverlayOn( void ) {
+	return clc.state == CA_ACTIVE && !XR_Active() && ( Key_GetCatcher() & KEYCATCH_UI ) &&
+		!( Key_GetCatcher() & ( KEYCATCH_CONSOLE | KEYCATCH_MESSAGE ) ) && !Cvar_VariableIntegerValue( "ui_textInput" );
+}
+
+qboolean CL_TouchOverlayHit( float x, float y ) {
+	float dx, dy, r;
+
+	if ( !TouchOverlayOn() ) {
+		return qfalse;
+	}
+	TouchLayout();
+	dx = x - btnX[TB_MENU];
+	dy = y - btnY[TB_MENU];
+	r = btnR[TB_MENU] + 6.0f * lyDp;
+	return dx * dx + dy * dy <= r * r;
+}
+
+void CL_TouchOverlayPress( void ) {
+	Com_QueueEvent( 0, SE_KEY, K_ESCAPE, qtrue,  0, NULL );
+	Com_QueueEvent( 0, SE_KEY, K_ESCAPE, qfalse, 0, NULL );
+}
+
 /* ---- drawing (screen pixels) ---- */
 
 static void TouchDisc( float cx, float cy, float r, const vec4_t color ) {
@@ -539,6 +570,14 @@ void CL_TouchDraw( void ) {
 		}
 	}
 	if ( !active ) {
+		// an in-game menu is up: its own button, drawn over the menu, closes it again
+		if ( TouchOverlayOn() ) {
+			TouchLayout();
+			TouchRing( btnX[TB_MENU], btnY[TB_MENU], btnR[TB_MENU], ringOn, fillOn );
+			re.SetColor( textCol );
+			TouchText( btnX[TB_MENU], btnY[TB_MENU], btnR[TB_MENU] * 2.0f * 0.8f / 5.0f, "Close" );
+			re.SetColor( NULL );
+		}
 		return;
 	}
 
@@ -553,7 +592,8 @@ void CL_TouchDraw( void ) {
 	}
 
 	for ( i = 0; i < TB_COUNT; i++ ) {
-		qboolean on = btnDown[i];
+		// crouch is a toggle: it stays lit for as long as the player is crouching, not only under the finger
+		qboolean on = btnDown[i] || ( i == TB_CROUCH && crouchOn );
 
 		if ( !TouchBtnVisible( i ) ) {
 			if ( btnDown[i] ) {
@@ -574,6 +614,8 @@ void CL_TouchDraw( void ) {
 #else   // !__ANDROID__
 
 qboolean CL_TouchActive( void ) { return qfalse; }
+qboolean CL_TouchOverlayHit( float x, float y ) { return qfalse; }
+void CL_TouchOverlayPress( void ) { }
 void CL_TouchEvent( int type, int id, float x, float y ) { }
 void CL_TouchDraw( void ) { }
 

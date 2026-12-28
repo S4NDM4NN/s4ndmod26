@@ -1829,8 +1829,31 @@ static void IN_ProcessEvents( void )
 					int px = (int)( e.tfinger.x * cls.glconfig.vidWidth );
 					int py = (int)( e.tfinger.y * cls.glconfig.vidHeight );
 
+					// Fingers that must not click a menu when they lift: one that pressed a control in the game (the Menu
+					// button opens a menu under the finger) and one that pressed the Close button over a menu.
+					static SDL_FingerID noClick[8];
+					static qboolean noClickSet[8];
+					int slot, free = -1;
+
+					for( slot = 0; slot < 8; slot++ )
+					{
+						if( noClickSet[slot] && noClick[slot] == e.tfinger.fingerId ) break;
+						if( !noClickSet[slot] && free < 0 ) free = slot;
+					}
+
 					if( mouseFree )
 					{
+						if( e.type == SDL_FINGERDOWN && CL_TouchOverlayHit( (float)px, (float)py ) )
+						{
+							CL_TouchOverlayPress( );
+							if( free >= 0 ) { noClick[free] = e.tfinger.fingerId; noClickSet[free] = qtrue; }
+							break;
+						}
+						if( slot < 8 )
+						{
+							if( e.type == SDL_FINGERUP ) noClickSet[slot] = qfalse;
+							break;
+						}
 						// menus: touching/dragging only moves the cursor (so you can aim); releasing clicks
 						IN_SetMenuCursorPx( px, py );
 						if( e.type == SDL_FINGERUP )
@@ -1841,6 +1864,8 @@ static void IN_ProcessEvents( void )
 					}
 					else
 					{
+						if( e.type == SDL_FINGERDOWN && free >= 0 && slot == 8 ) { noClick[free] = e.tfinger.fingerId; noClickSet[free] = qtrue; }
+						else if( e.type == SDL_FINGERUP && slot < 8 ) noClickSet[slot] = qfalse;
 						// in game: the on-screen controls (cl_touch.c): stick, swipe look, buttons
 						CL_TouchEvent( e.type == SDL_FINGERDOWN ? 0 : ( e.type == SDL_FINGERMOTION ? 1 : 2 ),
 							(int)e.tfinger.fingerId, (float)px, (float)py );

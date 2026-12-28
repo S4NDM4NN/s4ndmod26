@@ -657,6 +657,8 @@ qboolean CL_XRFlat( void );                                   // VR: spectating 
 qboolean CL_TouchSuppressed( void );                          // touch controls stay hidden (end of match, play of the game)
 qboolean CL_TouchActive( void );                              // on-screen touch controls (cl_touch.c)
 void CL_TouchEvent( int type, int id, float x, float y );     // 0 down, 1 move, 2 up; screen pixels
+qboolean CL_TouchOverlayHit( float x, float y );              // the Close button drawn over an open in-game menu
+void CL_TouchOverlayPress( void );
 void CL_TouchDraw( void );
 void IN_Notebook( void );
 void IN_Help( void );

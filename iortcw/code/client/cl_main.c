@@ -4152,6 +4152,17 @@ void CL_NoteInput( int kind ) {
 	Cvar_Set( "cl_input", names[kind] );
 }
 
+/*
+===============
+CL_LastInputKind
+
+The kind of input the player last used (CL_INPUT_*), or -1 before any.
+===============
+*/
+int CL_LastInputKind( void ) {
+	return cl_lastInput;
+}
+
 void CL_SetPlatformVR( qboolean vr ) {
 	if ( !cl_platform || cl_platformVR == vr ) {
 		return;

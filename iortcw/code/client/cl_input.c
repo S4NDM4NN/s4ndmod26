@@ -939,9 +939,19 @@ CL_TouchSuppressed
 
 The on-screen touch controls (the browser page's and the Android ones) are hidden at the end of a match:
 the scoreboard and the play of the game run in the intermission state, where nothing can be steered.
+They are also hidden while the last input came from a keyboard, mouse or gamepad.
 =================
 */
 qboolean CL_TouchSuppressed( void ) {
+#ifdef __ANDROID__
+	// a keyboard, mouse or gamepad that is being used replaces the on-screen controls; the first touch brings them back.
+	// (Not in the browser: its controls are page elements, so once hidden nothing could bring them back.)
+	int last = CL_LastInputKind();
+
+	if ( last == CL_INPUT_KBM || last == CL_INPUT_PAD ) {
+		return qtrue;
+	}
+#endif
 	return cl.snap.valid && ( cl.snap.ps.pm_type == PM_INTERMISSION || Cvar_VariableIntegerValue( "cg_potgActive" ) );
 }
 

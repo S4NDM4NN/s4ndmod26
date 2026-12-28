@@ -651,6 +651,7 @@ void CL_TouchLook( float dx, float dy );
 #define CL_INPUT_PAD    1
 #define CL_INPUT_TOUCH  2
 void CL_NoteInput( int kind );
+int CL_LastInputKind( void );
 void CL_SetPlatformVR( qboolean vr );
 qboolean CL_XRFlat( void );                                   // VR: spectating / play of the game are drawn as a flat screen
 qboolean CL_TouchSuppressed( void );                          // touch controls stay hidden (end of match, play of the game)

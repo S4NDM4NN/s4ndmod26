@@ -22,12 +22,12 @@ curl -fsSL "https://github.com/libsdl-org/SDL/releases/download/release-${SDL_VE
 cmake -S "src/SDL2-${SDL_VERSION}" -B sdl-build $TC -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TEST=OFF
 cmake --build sdl-build -j"$JOBS"
 
-# gl4es: static, no X11, logging to logcat.  Pinned: the app was developed and tested against this commit, and the
-# current head crashes in realize_glenv() on the first draw.
+# gl4es: static, no X11, no EGL wrapper (SDL creates the context itself), logging to logcat.  Pinned: the app was developed and tested against this commit, and the
+# app crashes in realize_glenv() on the first draw without NOEGL.
 GL4ES_COMMIT=ec16bedd8819c475326f4f1a3063772c6d986e06
 mkdir -p src/gl4es && git -C src/gl4es init -q && git -C src/gl4es fetch -q --depth=1 https://github.com/ptitSeb/gl4es.git "$GL4ES_COMMIT" \
 	&& git -C src/gl4es checkout -q FETCH_HEAD
-cmake -S src/gl4es -B gl4es-build $TC -DNOX11=ON -DSTATICLIB=ON -DNO_LOADER=ON -DNO_INIT_CONSTRUCTOR=ON -DUSE_ANDROID_LOG=ON
+cmake -S src/gl4es -B gl4es-build $TC -DNOX11=ON -DNOEGL=ON -DSTATICLIB=ON -DNO_LOADER=ON -DNO_INIT_CONSTRUCTOR=ON -DUSE_ANDROID_LOG=ON
 cmake --build gl4es-build -j"$JOBS"
 mkdir -p gl4es-opt/lib gl4es-opt/include
 cp "$(find src/gl4es gl4es-build -name libGL.a | head -n1)" gl4es-opt/lib/

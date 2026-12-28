@@ -985,6 +985,58 @@ void SCR_DrawPlayerBoxes( void ) {
 
 /*
 =======================
+SCR_DrawBuildInfo
+
+A small, faint line in the bottom left corner with the build (the mod's version, the same text the web page shows), on every
+platform but the browser, whose page draws its own.  Turn it off with cl_buildInfo 0.
+=======================
+*/
+static void SCR_DrawBuildInfo( void ) {
+#ifndef __EMSCRIPTEN__
+	static cvar_t *cvar;
+	char text[96];
+	const char *v;
+	float h, w, x, y, st = 0.0625f;
+	vec4_t c = { 1.0f, 1.0f, 1.0f, 0.35f };
+	int i;
+
+	if ( !cvar ) {
+		cvar = Cvar_Get( "cl_buildInfo", "1", CVAR_ARCHIVE );
+	}
+	if ( !cvar->integer || !cls.charSetShader ) {
+		return;
+	}
+	v = Cvar_VariableString( "ui_buildVersion" );
+	if ( !v[0] ) {
+		v = Cvar_VariableString( "cg_buildVersion" );
+	}
+	if ( !v[0] ) {
+		return;
+	}
+	Com_sprintf( text, sizeof( text ), "Build %s", v );
+
+	h = cls.glconfig.vidHeight / 72.0f;     // 15 pixels on a 1080-line screen
+	if ( h < 8.0f ) {
+		h = 8.0f;
+	}
+	w = h * 0.5f;
+	x = h * 0.4f;
+	y = cls.glconfig.vidHeight - h - h * 0.25f;
+	re.SetColor( c );
+	for ( i = 0; text[i]; i++ ) {
+		int ch = (unsigned char)text[i];
+
+		if ( ch != ' ' ) {
+			re.DrawStretchPic( x, y, w, h, ( ch & 15 ) * st, ( ch >> 4 ) * st, ( ch & 15 ) * st + st, ( ch >> 4 ) * st + st, cls.charSetShader );
+		}
+		x += w;
+	}
+	re.SetColor( NULL );
+#endif
+}
+
+/*
+=======================
 SCR_DrawAimAssistOverlay
 
 What the aim assist (CL_AimAssist) is doing, while cl_controllerAimAssistDebug is non-zero:
@@ -1347,6 +1399,8 @@ void SCR_DrawScreenField( stereoFrame_t stereoFrame ) {
 
 	// console draws next
 	Con_DrawConsole();
+
+	SCR_DrawBuildInfo();
 
 	// debug graph can be drawn on top of anything
 	if ( cl_debuggraph->integer || cl_timegraph->integer || cl_debugMove->integer ) {

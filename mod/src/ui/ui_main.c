@@ -5131,6 +5131,15 @@ static void UI_BuildServerDisplayList( qboolean force ) {
 				}
 			}
 
+			// only list servers this client can join: the s4ndmod26 mod has binaries for every platform we ship, other mods may
+			// have none for this one
+			if ( !ui_browserShowAllMods.integer ) {
+				if ( Q_stricmp( Info_ValueForKey( info, "game" ), "s4ndmod26" ) != 0 ) {
+					trap_LAN_MarkServerVisible( ui_netSource.integer, i, qfalse );
+					continue;
+				}
+			}
+
 			if ( ui_serverFilterType.integer > 0 ) {
 				if ( Q_stricmp( Info_ValueForKey( info, "game" ), serverFilters[ui_serverFilterType.integer].basedir ) != 0 ) {
 					trap_LAN_MarkServerVisible( ui_netSource.integer, i, qfalse );
@@ -6981,6 +6990,7 @@ vmCvar_t ui_browserShowMaxlives;                // NERVE - SMF
 vmCvar_t ui_browserShowTourney;                 // NERVE - SMF
 vmCvar_t ui_browserShowPunkBuster;              // DHM - Nerve
 vmCvar_t ui_browserShowAntilag;     // TTimo
+vmCvar_t ui_browserShowAllMods;     // also list servers that run other mods
 
 vmCvar_t ui_serverStatusTimeOut;
 
@@ -7106,6 +7116,7 @@ static cvarTable_t cvarTable[] = {
 	{ &ui_browserShowTourney,           "ui_browserShowTourney",            "1",                    CVAR_ARCHIVE,                   0 },
 	{ &ui_browserShowPunkBuster,        "ui_browserShowPunkBuster",         "0",                    CVAR_ARCHIVE,                   0 },
 	{ &ui_browserShowAntilag,           "ui_browserShowAntilag",            "0",                    CVAR_ARCHIVE,                   0 },
+	{ &ui_browserShowAllMods,           "ui_browserShowAllMods",            "0",                    CVAR_ARCHIVE,                   0 },
 	{ &ui_serverStatusTimeOut,          "ui_serverStatusTimeOut",           "7000",                 CVAR_ARCHIVE,                   0 },
 	{ &ui_Q3Model,                      "ui_Q3Model",                       "1",                    0,                              0 },
 	{ &ui_headModel,                    "headModel",                        "",                     0,                              0 },

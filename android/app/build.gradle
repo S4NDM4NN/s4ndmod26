@@ -1,0 +1,17 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace "com.s4ndmod.client"
+    compileSdk 34
+    defaultConfig {
+        applicationId "com.s4ndmod.client"
+        minSdk 26
+        targetSdk 28   // 28: keeps the game modules loadable from app storage (see sys_main.c, Sys_AndroidSetup)
+        versionCode 1
+        versionName "1.0"
+        ndk { abiFilters 'arm64-v8a' }
+    }
+    packagingOptions { jniLibs { useLegacyPackaging true } }   // libs must be real files on disk
+    sourceSets.main { jniLibs.srcDir 'jniLibs' }
+    lint { abortOnError false }
+}

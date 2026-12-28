@@ -1421,9 +1421,29 @@ void ClientUserinfoChanged( int clientNum ) {
 //----(SA) modified these for head separation
 
 	// "bot" lets the clients tell bots from players (the scoreboard's average ping leaves bots out)
-	s = va( "n\\%s\\t\\%i\\model\\%s\\head\\%s\\c1\\%s\\hc\\%i\\w\\%i\\l\\%i\\bot\\%i",
-			client->pers.netname, client->sess.sessionTeam, model, head, c1,
-			client->pers.maxHealth, client->sess.wins, client->sess.losses, ( ent->r.svFlags & SVF_BOT ) ? 1 : 0 );
+	// "cp" / "ci" are the platform and input the client says it is using (cosmetic, only whitelisted values pass):
+	// cp 0 pc, 1 web, 2 android, 3 vr; ci 0 keyboard+mouse, 1 gamepad, 2 touch; -1 = not reported (the original client)
+	{
+		static const char *const platNames[] = { "pc", "web", "and", "vr" };
+		static const char *const inNames[] = { "kbm", "pad", "touch" };
+		const char *pv = Info_ValueForKey( userinfo, "cl_platform" );
+		const char *iv = Info_ValueForKey( userinfo, "cl_input" );
+		int cp = -1, ci = -1, k;
+
+		for ( k = 0; k < 4; k++ ) {
+			if ( !Q_stricmp( pv, platNames[k] ) ) {
+				cp = k;
+			}
+		}
+		for ( k = 0; k < 3; k++ ) {
+			if ( !Q_stricmp( iv, inNames[k] ) ) {
+				ci = k;
+			}
+		}
+		s = va( "n\\%s\\t\\%i\\model\\%s\\head\\%s\\c1\\%s\\hc\\%i\\w\\%i\\l\\%i\\bot\\%i\\cp\\%i\\ci\\%i",
+				client->pers.netname, client->sess.sessionTeam, model, head, c1,
+				client->pers.maxHealth, client->sess.wins, client->sess.losses, ( ent->r.svFlags & SVF_BOT ) ? 1 : 0, cp, ci );
+	}
 
 //----(SA) end
 

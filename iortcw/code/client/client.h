@@ -644,6 +644,22 @@ void CL_ReadPackets( void );
 void CL_WritePacket( void );
 void IN_CenterView( void );
 void CL_TouchLook( float dx, float dy );
+
+// What this client is and how it is being played, reported to the server in userinfo (cl_platform / cl_input) so the
+// scoreboard can mark each player.  Cosmetic only.
+#define CL_INPUT_KBM    0
+#define CL_INPUT_PAD    1
+#define CL_INPUT_TOUCH  2
+void CL_NoteInput( int kind );
+int CL_LastInputKind( void );
+void CL_SetPlatformVR( qboolean vr );
+qboolean CL_XRFlat( void );                                   // VR: spectating / play of the game are drawn as a flat screen
+qboolean CL_TouchSuppressed( void );                          // touch controls stay hidden (end of match, play of the game)
+qboolean CL_TouchActive( void );                              // on-screen touch controls (cl_touch.c)
+void CL_TouchEvent( int type, int id, float x, float y );     // 0 down, 1 move, 2 up; screen pixels
+qboolean CL_TouchOverlayHit( float x, float y );              // the Close button drawn over an open in-game menu
+void CL_TouchOverlayPress( void );
+void CL_TouchDraw( void );
 void IN_Notebook( void );
 void IN_Help( void );
 

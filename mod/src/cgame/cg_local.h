@@ -520,6 +520,8 @@ typedef struct {
 
 	int botSkill;                   // 0 = not bot, 1-5 = bot
 	qboolean isBot;                 // the server says this client is a bot (CS_PLAYERS "bot")
+	int platform;                   // what the client reports: 0 pc, 1 web, 2 android, 3 vr, -1 unknown (CS_PLAYERS "cp")
+	int inputMethod;                // 0 keyboard+mouse, 1 gamepad, 2 touch, -1 unknown (CS_PLAYERS "ci")
 
 	vec3_t color;
 
@@ -1510,6 +1512,8 @@ extern vmCvar_t mp_weapon;
 extern vmCvar_t mp_item1;
 
 extern vmCvar_t cg_drawCompass;
+extern vmCvar_t cg_clientMarks;
+extern vmCvar_t cg_scoreGutter;     // scoreboard gutter icons: 0 one at a time, 1 star over the other icon, 2 star with the other icon as a badge (default)
 extern vmCvar_t cf_wstats;
 extern vmCvar_t cf_wtopshots;
 extern vmCvar_t cg_autoStatsDump;

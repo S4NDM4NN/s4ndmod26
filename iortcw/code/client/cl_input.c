@@ -29,6 +29,9 @@ If you have questions concerning this license or the applicable additional terms
 // cl.input.c  -- builds an intended movement command to send to the server
 
 #include "client.h"
+#ifdef __ANDROID__
+#include "../sdl/sdl_xr.h"
+#endif
 
 unsigned frame_msec;
 int old_com_frameTime;
@@ -917,6 +920,43 @@ void CL_JoystickEvent( int axis, int value, int time ) {
 
 /*
 =================
+CL_XRFlat
+
+In VR: following another player and the end-of-match scoreboard / play of the game are shown as a flat 2D
+screen in front of the player, like the menus, and the headset and controllers do not steer them (the view
+there is the game's own: the player being followed, or the replay's cuts).  Free-fly spectating stays in VR.
+=================
+*/
+qboolean CL_XRFlat( void ) {
+	// (free-fly spectating stays in VR: the player is the camera)
+	return cl.snap.valid &&
+		( cl.snap.ps.pm_type == PM_INTERMISSION || ( cl.snap.ps.pm_flags & PMF_FOLLOW ) );
+}
+
+/*
+=================
+CL_TouchSuppressed
+
+The on-screen touch controls (the browser page's and the Android ones) are hidden at the end of a match:
+the scoreboard and the play of the game run in the intermission state, where nothing can be steered.
+They are also hidden while the last input came from a keyboard, mouse or gamepad.
+=================
+*/
+qboolean CL_TouchSuppressed( void ) {
+#ifdef __ANDROID__
+	// a keyboard, mouse or gamepad that is being used replaces the on-screen controls; the first touch brings them back.
+	// (Not in the browser: its controls are page elements, so once hidden nothing could bring them back.)
+	int last = CL_LastInputKind();
+
+	if ( last == CL_INPUT_KBM || last == CL_INPUT_PAD ) {
+		return qtrue;
+	}
+#endif
+	return cl.snap.valid && ( cl.snap.ps.pm_type == PM_INTERMISSION || Cvar_VariableIntegerValue( "cg_potgActive" ) );
+}
+
+/*
+=================
 CL_TouchLook
 
 Touch-screen look (the browser client's swipe area): a drag moves the view by how far the finger
@@ -1072,6 +1112,13 @@ void CL_JoystickMove( usercmd_t *cmd ) {
 
 	// aim assist (controller and touch only; see CL_AimAssist): slows the look input over a target and turns
 	// the view along with it, look input or not
+#ifdef __ANDROID__
+	if ( XR_Active() ) {
+		// VR: the player aims with the controller, nothing helps (or turns the view on its own)
+		aimAssistScale = 1.0f;
+		aimAssistTrack[YAW] = aimAssistTrack[PITCH] = 0.0f;
+	} else
+#endif
 	aimAssistScale = CL_AimAssist( lookYawDelta, lookPitchDelta, stickMagnitude, aimAssistTrack );
 	CL_AimAssistDebugPrint();
 
@@ -1453,6 +1500,144 @@ void CL_FinishMove( usercmd_t *cmd ) {
 }
 
 
+#ifdef __ANDROID__
+/*
+==================
+CL_XRCorrectAim
+
+VR: the weapon is in the player's hand but the server fires from the eye.  Find the point the weapon
+points at (the first solid thing, or enemy, along the hand's ray) and aim the eye at that point, so shots
+land exactly where the barrel points.
+==================
+*/
+static void CL_XRCorrectAim( void ) {
+	vec3_t eye, hand, view, dir, end, hit, d, ang;
+	trace_t tr;
+	float best, t;
+	int i;
+
+	if ( !XR_Active() || !xr_hand.valid || !cl.snap.valid || CL_XRFlat() ) {
+		return;
+	}
+
+	VectorCopy( cl.cgameClientLerpOrigin, eye );
+	if ( VectorLength( eye ) == 0.0f ) {
+		VectorCopy( cl.snap.ps.origin, eye );
+		eye[2] += cl.snap.ps.viewheight;
+	}
+	VectorAdd( eye, xr_hand.offset, hand );
+
+	CL_ViewAngles( view );
+	AngleVectors( view, dir, NULL, NULL );
+
+	// the world
+	VectorMA( hand, 8192, dir, end );
+	CM_BoxTrace( &tr, hand, end, vec3_origin, vec3_origin, 0, CONTENTS_SOLID, qfalse );
+	best = tr.fraction * 8192.0f;
+
+	// other players (an upright box around each; good enough for a few units of parallax)
+	for ( i = 0; i < cl.snap.numEntities; i++ ) {
+		entityState_t *e = &cl.parseEntities[( cl.snap.parseEntitiesNum + i ) & ( MAX_PARSE_ENTITIES - 1 )];
+		float tmin = 0.0f, tmax = best;
+		vec3_t mins, maxs;
+		int k;
+
+		if ( e->eType != ET_PLAYER || e->number == cl.snap.ps.clientNum || ( e->eFlags & ( EF_DEAD | EF_NODRAW ) ) ) {
+			continue;
+		}
+		VectorSet( mins, e->pos.trBase[0] - 18, e->pos.trBase[1] - 18, e->pos.trBase[2] - 24 );
+		VectorSet( maxs, e->pos.trBase[0] + 18, e->pos.trBase[1] + 18, e->pos.trBase[2] + 52 );
+		for ( k = 0; k < 3; k++ ) {
+			if ( fabs( dir[k] ) < 1e-6f ) {
+				if ( hand[k] < mins[k] || hand[k] > maxs[k] ) {
+					tmax = -1;
+				}
+			} else {
+				float t1 = ( mins[k] - hand[k] ) / dir[k];
+				float t2 = ( maxs[k] - hand[k] ) / dir[k];
+				if ( t1 > t2 ) { float tt = t1; t1 = t2; t2 = tt; }
+				if ( t1 > tmin ) tmin = t1;
+				if ( t2 < tmax ) tmax = t2;
+			}
+		}
+		if ( tmax >= tmin && tmin > 0 && tmin < best ) {
+			best = tmin;
+		}
+	}
+
+	t = best;
+	VectorMA( hand, t, dir, hit );
+	VectorSubtract( hit, eye, d );
+	if ( VectorLength( d ) < 24.0f ) {
+		return;				// the target is at the player's face; leave the angles as they are
+	}
+	vectoangles( d, ang );
+	cl.viewangles[YAW] = AngleNormalize180( ang[YAW] - SHORT2ANGLE( cl.snap.ps.delta_angles[YAW] ) );
+	cl.viewangles[PITCH] = AngleNormalize180( ang[PITCH] - SHORT2ANGLE( cl.snap.ps.delta_angles[PITCH] ) );
+}
+
+/*
+==================
+CL_XRServerMuzzle
+
+Does this server fire VR players' shots from their weapon (g_vrMuzzle in its serverinfo)?
+==================
+*/
+static qboolean CL_XRServerMuzzle( void ) {
+	const char *info;
+
+	if ( clc.state != CA_ACTIVE ) {
+		return qfalse;
+	}
+	info = cl.gameState.stringData + cl.gameState.stringOffsets[CS_SERVERINFO];
+	return atoi( Info_ValueForKey( info, "g_vrMuzzle" ) ) != 0 ? qtrue : qfalse;
+}
+
+/*
+==================
+CL_XRSendMuzzle
+
+VR: tell the server where the weapon's muzzle is (relative to the eye, in world axes) so it can fire from there,
+and the weapon can be held round a corner.  Only while the trigger is held: once when it goes down, then up to
+ten times a second.  vr_muzzlefwd is how far past the controller the barrel ends; vr_gunx/y/z move the model
+and the muzzle together.
+==================
+*/
+static void CL_XRSendMuzzle( const usercmd_t *cmd ) {
+	static int lastSend;
+	static qboolean wasFiring;
+	static vec3_t lastOfs;
+	qboolean firing;
+	vec3_t ofs, d;
+	float loc[3];
+	int i, now;
+
+	firing = ( ( cmd->buttons & BUTTON_ATTACK ) || ( cmd->wbuttons & WBUTTON_ATTACK2 ) ) ? qtrue : qfalse;
+	if ( !firing || !XR_Active() || !xr_hand.valid || !cl.snap.valid || CL_XRFlat() ) {
+		wasFiring = qfalse;
+		return;
+	}
+
+	loc[0] = Cvar_Get( "vr_gunx", "0", CVAR_ARCHIVE )->value + Cvar_Get( "vr_muzzlefwd", "18", CVAR_ARCHIVE )->value;
+	loc[1] = Cvar_Get( "vr_guny", "0", CVAR_ARCHIVE )->value;
+	loc[2] = Cvar_Get( "vr_gunz", "0", CVAR_ARCHIVE )->value;
+	VectorCopy( xr_hand.offset, ofs );
+	for ( i = 0; i < 3; i++ ) {
+		VectorMA( ofs, loc[i], xr_hand.axis[i], ofs );
+	}
+
+	now = cls.realtime;
+	VectorSubtract( ofs, lastOfs, d );
+	if ( wasFiring && now - lastSend < 100 && !( now - lastSend >= 50 && VectorLength( d ) >= 3.0f ) ) {
+		return;
+	}
+	wasFiring = qtrue;
+	lastSend = now;
+	VectorCopy( ofs, lastOfs );
+	CL_AddReliableCommand( va( "vrmz %d %d %d", (int)floor( ofs[0] + 0.5f ), (int)floor( ofs[1] + 0.5f ), (int)floor( ofs[2] + 0.5f ) ), qfalse );
+}
+#endif
+
 /*
 =================
 CL_CreateCmd
@@ -1486,6 +1671,18 @@ usercmd_t CL_CreateCmd( void ) {
 		cl.viewangles[ROLL] = 0;
 		CL_JoystickMove( &cmd );
 	}
+
+#ifdef __ANDROID__
+	// VR: the right controller aims, the head sets the walking direction
+	XR_ApplyAim( cl.viewangles, oldAngles[YAW], cl.snap.valid ? SHORT2ANGLE( cl.snap.ps.delta_angles[YAW] ) : 0,
+				 cl.snap.valid ? SHORT2ANGLE( cl.snap.ps.delta_angles[PITCH] ) : 0, cl.snap.valid && !CL_XRFlat(),
+				 &cmd.forwardmove, &cmd.rightmove );
+	if ( CL_XRServerMuzzle() ) {
+		CL_XRSendMuzzle( &cmd );		// the server fires from the weapon: the angles stay the barrel's
+	} else {
+		CL_XRCorrectAim();				// it fires from the eye: aim the eye at what the barrel points at
+	}
+#endif
 
 	// check to make sure the angles haven't wrapped (the drone's flip
 	// legitimately swings pitch/yaw/roll around vertical, so skip it there)

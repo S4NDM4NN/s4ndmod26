@@ -2513,6 +2513,12 @@ ifdef EMSCRIPTEN
     $(B)/client/q_wasm_stubs.o
 endif
 
+ifeq ($(S4ND_ANDROID),1)
+  Q3OBJ += \
+    $(B)/client/sdl_xr.o \
+    $(B)/client/cl_touch.o
+endif
+
 ifeq ($(PLATFORM),darwin)
   Q3OBJ += \
     $(B)/client/sys_osx.o
@@ -2832,8 +2838,19 @@ Q3GOBJ = $(Q3GOBJ_) $(B)/$(BASEGAME)/game/g_syscalls.o
 # mod/src/game/Jamfile) instead of the stock RtCW one above.  Omni-bot is replaced by
 # no-op stubs (wasm_botstub.c) and zlib is bundled, copied flat into code/game as
 # zlib_*.c by the Dockerfile (the engine's own zlib is inflate-only).
+ifndef S4ND_ANDROID
+S4ND_ANDROID = 0
+endif
+S4ND_QAGAME_LIST = 0
 ifdef EMSCRIPTEN
 ifneq ($(WASM_S4ND_QAGAME),0)
+S4ND_QAGAME_LIST = 1
+endif
+endif
+ifeq ($(S4ND_ANDROID),1)
+S4ND_QAGAME_LIST = 1
+endif
+ifeq ($(S4ND_QAGAME_LIST),1)
 S4ND_GAME_SRCS = \
   bg_animation bg_ed25519 bg_identity bg_lib bg_misc bg_pmove bg_slidemove et-antiwarp \
   g_active g_alarm g_antilag g_auth g_auth_core g_awards g_client g_cmds g_combat g_items g_main g_mem \
@@ -2844,7 +2861,6 @@ S4ND_GAME_SRCS = \
   zlib_uncompr zlib_inflate zlib_inffast zlib_inftrees
 Q3GOBJ_ = $(addprefix $(B)/$(BASEGAME)/game/,$(addsuffix .o,$(S4ND_GAME_SRCS)))
 Q3GOBJ  = $(Q3GOBJ_)
-endif
 endif
 Q3GVMOBJ = $(Q3GOBJ_:%.o=%.asm)
 

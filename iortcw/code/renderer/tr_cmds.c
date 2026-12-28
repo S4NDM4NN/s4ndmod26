@@ -320,8 +320,20 @@ void RE_RotatedPic( float x, float y, float w, float h,
 	cmd->h /= 2;
 	cmd->x += cmd->w;
 	cmd->y += cmd->h;
-	cmd->w = sqrt( ( cmd->w * cmd->w ) + ( cmd->h * cmd->h ) );
-	cmd->h = cmd->w;
+	{
+		// Turn it as a square in the game's 640x480 space, then stretch to the screen the way every other
+		// picture is.  A pixel square is wrong when the 2D area is not 4:3 and is stretched to fit (the VR
+		// HUD): the compass's circle came out as an ellipse.  On a screen that cgame letterboxes
+		// (wider than 4:3) the scale is uniform and this is the same as before.
+		float ax = glConfig.vidWidth / 640.0f, ay = glConfig.vidHeight / 480.0f, d;
+
+		if ( ax > ay ) {
+			ax = ay;
+		}
+		d = sqrt( ( cmd->w / ax ) * ( cmd->w / ax ) + ( cmd->h / ay ) * ( cmd->h / ay ) );
+		cmd->w = d * ax;
+		cmd->h = d * ay;
+	}
 
 	cmd->angle = angle;
 	cmd->s1 = s1;

@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sync"
 	"time"
 )
@@ -498,9 +499,21 @@ func (u *Updater) Configure(in Settings) error {
 	return nil
 }
 
-// startGame launches the engine detached, with base and home path both the install dir.
+var safeArg = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,64}$`)
+
+// startGame launches the engine detached, with base and home path both the install dir.  The client starts in the
+// s4ndmod26 mod on its own, so no fs_game is passed.
 func startGame(dir, exe, host string, wait bool) error {
-	args := []string{"+set", "fs_basepath", dir, "+set", "fs_homepath", dir, "+set", "fs_game", "s4ndmod26"}
+	args := []string{"+set", "fs_basepath", dir, "+set", "fs_homepath", dir}
+	// the game's menus say who this install is linked as, and the stats link uses the key (see CL_OpenStats_f);
+	// the values are cut down to the characters a name and a key are made of, since they go onto a command line
+	user, key := NewAccount(func() string { return "" }, func() string { return dir }, nil).Info()
+	if safeArg.MatchString(user) {
+		args = append(args, "+set", "ui_acctUser", user)
+	}
+	if safeArg.MatchString(key) {
+		args = append(args, "+set", "ui_acctKey", key)
+	}
 	if host != "" {
 		args = append(args, "+connect", host)
 	}

@@ -1528,6 +1528,17 @@ void CG_DrawActiveFrame( int serverTime, stereoFrame_t stereoView, qboolean demo
 	cg.time = serverTime;
 	cg.demoPlayback = demoPlayback;
 
+	// tell the engine when the end-of-round replay (play of the game) is on, so it hides the touch controls
+	{
+		static int lastPotg = -1;
+		int potg = ( cg.replayPhase != REPLAY_PHASE_NONE || cg.inReplay ) ? 1 : 0;
+
+		if ( potg != lastPotg ) {
+			trap_Cvar_Set( "cg_potgActive", potg ? "1" : "0" );
+			lastPotg = potg;
+		}
+	}
+
     // update cvars
 	CG_UpdateCvars();
 	CG_Identity_Frame();

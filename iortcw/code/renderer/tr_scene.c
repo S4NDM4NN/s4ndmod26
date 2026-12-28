@@ -387,6 +387,60 @@ void RE_AddCoronaToScene( const vec3_t org, float r, float g, float b, float sca
 	cor->visible = visible;
 }
 
+#ifdef __ANDROID__
+/*
+==================
+R_XRHandEntities
+
+VR: the first-person weapon (and the arms holding it) is drawn in the right controller's hand.  The game
+puts those entities relative to the view; move them rigidly from the view to the controller:
+a point in the view's frame goes to the same place in the controller's frame, shifted by the gun offset
+(vr_gunx / vr_guny / vr_gunz, in the controller's forward / left / up).
+==================
+*/
+static void R_XRHandEntities( const refdef_t *fd ) {
+	int i, a;
+	vec3_t gunOfs, base;
+
+	gunOfs[0] = ri.Cvar_Get( "vr_gunx", "0", CVAR_ARCHIVE )->value;
+	gunOfs[1] = ri.Cvar_Get( "vr_guny", "0", CVAR_ARCHIVE )->value;
+	gunOfs[2] = ri.Cvar_Get( "vr_gunz", "0", CVAR_ARCHIVE )->value;
+	VectorAdd( fd->vieworg, xr_hand.offset, base );
+
+#define TO_HAND_POINT( p ) do { \
+		vec3_t rel_, loc_; \
+		VectorSubtract( ( p ), fd->vieworg, rel_ ); \
+		for ( a = 0; a < 3; a++ ) loc_[a] = DotProduct( rel_, fd->viewaxis[a] ) - gunOfs[a]; \
+		VectorCopy( base, ( p ) ); \
+		for ( a = 0; a < 3; a++ ) VectorMA( ( p ), loc_[a], xr_hand.axis[a], ( p ) ); \
+	} while ( 0 )
+
+	for ( i = 0; i < tr.refdef.num_entities; i++ ) {
+		trRefEntity_t *ent = &tr.refdef.entities[i];
+		vec3_t ax[3];
+		int j;
+
+		if ( !( ent->e.renderfx & RF_FIRST_PERSON ) ) {
+			continue;
+		}
+		for ( j = 0; j < 3; j++ ) {
+			// the axis vector, as coordinates in the view's frame, rebuilt in the controller's frame
+			vec3_t l;
+			for ( a = 0; a < 3; a++ ) l[a] = DotProduct( ent->e.axis[j], fd->viewaxis[a] );
+			VectorClear( ax[j] );
+			for ( a = 0; a < 3; a++ ) VectorMA( ax[j], l[a], xr_hand.axis[a], ax[j] );
+		}
+		TO_HAND_POINT( ent->e.origin );
+		if ( !( ent->e.reType == RT_BEAM ) ) {
+			TO_HAND_POINT( ent->e.oldorigin );
+		}
+		TO_HAND_POINT( ent->e.lightingOrigin );
+		for ( j = 0; j < 3; j++ ) VectorCopy( ax[j], ent->e.axis[j] );
+	}
+#undef TO_HAND_POINT
+}
+#endif
+
 /*
 @@@@@@@@@@@@@@@@@@@@@
 RE_RenderScene
@@ -469,6 +523,13 @@ void RE_RenderScene( const refdef_t *fd ) {
 	tr.refdef.num_entities = r_numentities - r_firstSceneEntity;
 	tr.refdef.entities = &backEndData->entities[r_firstSceneEntity];
 
+#ifdef __ANDROID__
+	if ( xr_pass >= XR_PASS_LEFT && xr_hand.valid && fd->width == glConfig.vidWidth && fd->height == glConfig.vidHeight &&
+		 !( fd->rdflags & RDF_NOWORLDMODEL ) ) {
+		R_XRHandEntities( fd );
+	}
+#endif
+
 	tr.refdef.num_dlights = r_numdlights - r_firstSceneDlight;
 	tr.refdef.dlights = &backEndData->dlights[r_firstSceneDlight];
 
@@ -511,7 +572,7 @@ void RE_RenderScene( const refdef_t *fd ) {
 	parms.unclampedViewportHeight = parms.viewportHeight;
 	parms.isPortal = qfalse;
 
-#ifdef __EMSCRIPTEN__
+#ifdef S4ND_GL4ES
 	if ( fd->rdflags & RDF_NOWORLDMODEL ) {
 		if ( parms.viewportX < 0 ) {
 			parms.viewportWidth += parms.viewportX;
@@ -548,7 +609,7 @@ void RE_RenderScene( const refdef_t *fd ) {
 
 	VectorCopy( fd->vieworg, parms.pvsOrigin );
 
-#ifdef __EMSCRIPTEN__
+#ifdef S4ND_GL4ES
 	if ( !( fd->rdflags & RDF_NOWORLDMODEL ) ) {
 		static int wasmLoggedWorldViews;
 

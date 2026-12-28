@@ -402,3 +402,8 @@ float FloatSwap (const float *f);
 #endif
 
 #endif
+
+// gl4es (desktop fixed-function GL on top of GLES) is the renderer backend on these platforms.
+#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
+#define S4ND_GL4ES 1
+#endif

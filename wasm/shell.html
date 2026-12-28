@@ -174,17 +174,6 @@
       }
       #replayFullscreen:hover { background-color: rgba(48, 48, 48, 0.75); }
 
-      #buildVersion {
-        position: fixed;
-        bottom: 4px;
-        left: 6px;
-        color: rgba(255, 255, 255, 0.35);
-        font-family: monospace;
-        font-size: 11px;
-        pointer-events: none;
-        z-index: 50;
-      }
-
       /* Touch controls (phones/tablets): a floating move stick, a swipe-to-look right side, action buttons.  Shown only in a match (see the
          script near the end of the page); below the gear (100) and the settings panel (101). */
       #touchControls { position: fixed; top: 0; left: 0; right: 0; bottom: 0; z-index: 90; display: none;
@@ -457,7 +446,6 @@
     </div>
     <a id="exportFile" hidden=1></a>
 
-    <div id="buildVersion"></div>
     <!-- Brightness: the renderer cannot change the display gamma in the browser (r_ignorehwgamma is forced on), so
          r_gamma is applied here as an exact gamma curve on the canvas. -->
     <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><filter id="s4ndGamma" color-interpolation-filters="sRGB" x="0" y="0" width="100%" height="100%"><feComponentTransfer>
@@ -733,11 +721,6 @@
       new MutationObserver(fitCanvasToContainer)
         .observe(canvasElement, { attributes: true, attributeFilter: ['width', 'height'] });
       fitCanvasToContainer();
-
-      fetch('/version.txt').then((r) => r.ok ? r.text() : '').then((v) => {
-        var el = document.getElementById('buildVersion');
-        if (el && v && v.trim()) el.textContent = 'Build ' + v.trim();
-      }).catch(() => {});
 
       // Pop up an alert when webgl context is lost
       canvasElement.addEventListener("webglcontextlost", (e) => {
@@ -1340,7 +1323,7 @@
       var EXPORT_W = 1920, EXPORT_H = 1080, EXPORT_FPS = 60;
       if (_exportMode) {
         document.write('<script src="mp4-muxer.js"><\/script><script src="replay_export.js"><\/script>' +
-          '<style>#settingsGear,#replayFullscreen,#buildVersion{display:none !important}</style>');
+          '<style>#settingsGear,#replayFullscreen{display:none !important}</style>');
       }
       // Settings for the export.  The engine keeps only 32 "+command" groups, so cvars that must be live before
       // the renderer starts (the latched ones) get their own "+set" and everything else rides in one group.
@@ -1351,7 +1334,8 @@
           r_texturebits: 32, r_colorbits: 32, r_depthbits: 24, r_stencilbits: 8,
           r_ext_compressed_textures: 0,
           s_sdlSpeed: 48000,
-          cl_aviFrameRate: EXPORT_FPS, cl_replayExport: 1
+          cl_aviFrameRate: EXPORT_FPS, cl_replayExport: 1,
+          cl_buildInfo: 0     // the engine draws the build line; it does not belong in an exported video
         };
         var argv = [];
         Object.keys(latched).forEach(function (k) { argv.push('+set', k, String(latched[k])); });

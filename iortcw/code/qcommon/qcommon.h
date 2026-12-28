@@ -1272,6 +1272,9 @@ char    *Sys_DefaultAppPath(void);
 #endif
 
 char    *Sys_DefaultHomePath( void );
+#ifdef __ANDROID__
+const char *Sys_AndroidInternalPath( void );
+#endif
 const char *Sys_Dirname( char *path );
 const char *Sys_Basename( char *path );
 char *Sys_ConsoleInput(void);
@@ -1287,6 +1290,11 @@ void Sys_SetEnv(const char *name, const char *value);
 // NOTE TTimo - on win32 the cwd is prepended .. non portable behaviour
 void Sys_StartProcess( char *cmdline, qboolean doexit );            // NERVE - SMF
 void Sys_OpenURL( const char *url, qboolean doexit );                       // NERVE - SMF
+void Sys_OpenWebPage( const char *url );
+#ifdef __ANDROID__
+void Sys_AndroidAccountStart( void );                                       // sign in to s4ndmod.com (sys_android_account.c)
+void Sys_AndroidAccountFrame( void );
+#endif                                    // the system browser (sys_main.c)
 int Sys_GetHighQualityCPU( void );
 
 #ifdef __linux__

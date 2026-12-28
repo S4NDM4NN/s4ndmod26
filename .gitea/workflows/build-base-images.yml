@@ -8,6 +8,7 @@ on:
       - main
     paths:
       - Dockerfile.build-base
+      - tools/ci/install-android-ndk.sh
   workflow_dispatch:
 
 jobs:
@@ -46,3 +47,11 @@ jobs:
             -t repo.s4ndmod.com/s4ndmod/s4ndmod26-build-base:wasm-${{ env.DATE_TAG }} .
           docker push repo.s4ndmod.com/s4ndmod/s4ndmod26-build-base:wasm
           docker push repo.s4ndmod.com/s4ndmod/s4ndmod26-build-base:wasm-${{ env.DATE_TAG }}
+
+      - name: Build and push android base
+        run: |
+          docker build -f Dockerfile.build-base --target android-build-base \
+            -t repo.s4ndmod.com/s4ndmod/s4ndmod26-build-base:android \
+            -t repo.s4ndmod.com/s4ndmod/s4ndmod26-build-base:android-${{ env.DATE_TAG }} .
+          docker push repo.s4ndmod.com/s4ndmod/s4ndmod26-build-base:android
+          docker push repo.s4ndmod.com/s4ndmod/s4ndmod26-build-base:android-${{ env.DATE_TAG }}

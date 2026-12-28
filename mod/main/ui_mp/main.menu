@@ -301,11 +301,11 @@ menuDef {
 
 	itemDef {
 		name play
-		text "SINGLE PLAYER"
+		text "PLAY NOW"
 		type 1
 		style 0		
 		textstyle 6
-		rect 3 398 100 14 
+		rect 3 398 80 14 
 		textalign 0
 		textfont UI_FONT_NORMAL
 	textscale .255		
@@ -317,7 +317,7 @@ menuDef {
 
 		action {
 			play "sound/misc/zap.wav";
-			open single_player_menu
+			exec "connect s4ndmod.com"
 		}
 	}
 
@@ -380,11 +380,11 @@ itemDef {
 
 itemDef {
       	name playselection
-      	text "MULTIPLAYER"
+      	text "SERVER LIST"
 		type 1
 		style 0	
 		textstyle 6
-		rect 122 398 90 14 
+		rect 100 398 100 14 
 		textalign 0
 		textfont UI_FONT_NORMAL
 	textscale .255		
@@ -614,7 +614,7 @@ itemDef {
 
 itemDef {
 		name window
-		text "Wolfenstein Multiplayer"
+		text "S4NDMoD"
 		type 0
 		style 0	
 		textstyle 6
@@ -632,21 +632,39 @@ itemDef {
     }
 
 itemDef {
-		name window
-		text "www.castlewolfenstein.com"
+		name accountline
+		cvar "ui_acctLine"
 		type 0
 		style 0	
 		textstyle 6
+		rect 475 450 170 14 
+		textalign 0
+		textfont UI_FONT_NORMAL
+		textscale .2
+		textalignx 2
+		textaligny 10
+		forecolor 1 .85 .4 1
+		visible 1 
+		decoration
+    }
+
+	itemDef {
+		name accountbtn
+		text "ACCOUNT"
+		type 1
+		style 0	
+		textstyle 6
 		rect 475 465 170 14 
-		autowrapped
 		textalign 0
 		textfont UI_FONT_NORMAL
 	textscale .2552
 		textalignx 2
 		textaligny 10
 		textfont UI_FONT_NORMAL
-		forecolor 0.961 0 0 1
+		forecolor 0.961 0.35 0.2 1
 		visible 1 
-		decoration
+		action { play "sound/misc/zap.wav" ; open account_popmenu }
+		mouseEnter { setitemcolor accountbtn forecolor 1 .85 .3 1 }
+		mouseExit { setitemcolor accountbtn forecolor 0.961 0.35 0.2 1 }
     }
 }

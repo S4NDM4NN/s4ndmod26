@@ -102,6 +102,7 @@ extern vmCvar_t ui_browserShowMaxlives;
 extern vmCvar_t ui_browserShowTourney;
 extern vmCvar_t ui_browserShowPunkBuster;
 extern vmCvar_t ui_browserShowAntilag;
+extern vmCvar_t ui_browserShowAllMods;
 
 extern vmCvar_t ui_serverStatusTimeOut;
 extern vmCvar_t ui_limboOptions;

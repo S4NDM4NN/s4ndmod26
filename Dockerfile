@@ -63,6 +63,19 @@ RUN --mount=type=cache,target=/build/mod/src/build,id=rtcw-linux-32 \
     && find build -name "cgame.mp.i386.so" -exec cp {} /out/ \; \
     && find build -name "ui.mp.i386.so" -exec cp {} /out/ \;
 
+# ── Android arm64 (cgame/ui for phones and the Quest) ────────────────────────
+# Without these in the pk3 a pure server rejects Android clients: they load cgame/ui from loose files instead of
+# from the mod pk3, so the pk3 never counts as referenced.  qagame is server-side only and not built here.
+FROM repo.s4ndmod.com/s4ndmod/s4ndmod26-build-base:android AS game-android
+ARG VERSION=dev
+WORKDIR /build
+COPY mod /build/mod
+COPY omnibot/Common /build/omnibot/Common
+COPY tools/ci/build-android-modules.sh /build/tools/ci/build-android-modules.sh
+RUN printf '#pragma once\n#define MOD_BUILD_VERSION "S4NDMoD %s"\n' "${VERSION}" > mod/src/game/g_version.h \
+    && mkdir -p /out \
+    && /build/tools/ci/build-android-modules.sh /build /out /tmp/android-work
+
 # ── Windows 64-bit (iortcw Windows) ───────────────────────────────────────────
 FROM game-src-windows AS game-win-64
 ARG VERSION=dev
@@ -248,6 +261,10 @@ COPY --from=game-linux-64 /out/cgame.mp.x86_64.so ./
 COPY --from=game-linux-64 /out/ui.mp.x86_64.so    ./
 COPY --from=game-linux-32 /out/cgame.mp.i386.so   ./
 COPY --from=game-linux-32 /out/ui.mp.i386.so      ./
+
+# Android client modules (arm64; phones and the Quest load cgame/ui from here under sv_pure)
+COPY --from=game-android /out/cgame.mp.arm64.so ./
+COPY --from=game-android /out/ui.mp.arm64.so    ./
 
 # Browser client modules (the WASM client loads cgame/ui from here under sv_pure)
 COPY --from=iortcw-wasm-builder /out/cgame.mp.wasm ./

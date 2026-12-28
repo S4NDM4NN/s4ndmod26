@@ -2303,6 +2303,31 @@ qboolean Item_Multi_HandleKey( itemDef_t *item, int key ) {
 	return qfalse;
 }
 
+// Starting to edit a text field.  The original behaviour is overstrike with the cursor at the start (a mouse click
+// then types over the old text); with a finger there is no Insert key to change that, so the cursor starts at the end
+// and typing inserts.
+static qboolean UI_TouchInput( void ) {
+	char in[16], plat[16];
+
+	DC->getCVarString( "cl_input", in, sizeof( in ) );
+	DC->getCVarString( "cl_platform", plat, sizeof( plat ) );
+	return !Q_stricmp( in, "touch" ) || !Q_stricmp( plat, "and" );
+}
+
+static void Item_TextField_Begin( itemDef_t *item ) {
+	char buff[1024];
+	qboolean touch = UI_TouchInput();
+	item->cursorPos = 0;
+	if ( touch && item->cvar ) {
+		memset( buff, 0, sizeof( buff ) );
+		DC->getCVarString( item->cvar, buff, sizeof( buff ) );
+		item->cursorPos = strlen( buff );
+	}
+	g_editingField = qtrue;
+	g_editItem = item;
+	DC->setOverstrikeMode( touch ? qfalse : qtrue );
+}
+
 qboolean Item_TextField_HandleKey( itemDef_t *item, int key ) {
 	char buff[1024];
 	itemDef_t *newItem = NULL;
@@ -3003,11 +3028,7 @@ void Menu_HandleKey( menuDef_t *menu, int key, qboolean down ) {
 						editPtr->paintOffset = 0;
 					}
 
-					item->cursorPos = 0;
-					g_editingField = qtrue;
-					g_editItem = item;
-
-					DC->setOverstrikeMode( qtrue );
+					Item_TextField_Begin( item );
 				}
 			} else {
 				if ( Rect_ContainsPoint( &item->window.rect, DC->cursorx, DC->cursory ) ) {
@@ -3043,10 +3064,7 @@ void Menu_HandleKey( menuDef_t *menu, int key, qboolean down ) {
 	case K_MOUSE3:
 		if ( item ) {
 			if ( item->type == ITEM_TYPE_EDITFIELD || item->type == ITEM_TYPE_NUMERICFIELD ) {
-				item->cursorPos = 0;
-				g_editingField = qtrue;
-				g_editItem = item;
-				DC->setOverstrikeMode( qtrue );
+				Item_TextField_Begin( item );
 			} else if ( item->type == ITEM_TYPE_LISTBOX ) {
 				// A list widget (server browser, call-vote map list) has
 				// no per-row focus concept - Item_ListBox_HandleKey only
@@ -6221,6 +6239,31 @@ void Menu_PaintAll() {
 
 	for ( i = 0; i < Menu_Count(); i++ ) {
 		Menu_Paint( &Menus[i], qfalse );
+	}
+
+	// the soft keyboard covers the lower half of the screen and with it most text fields: show what is being typed along
+	// the top, where it stays visible
+	if ( g_editingField && g_editItem && g_editItem->cvar && UI_TouchInput() ) {
+		static const vec4_t bar = { 0.05f, 0.05f, 0.05f, 0.95f };
+		static const vec4_t edge = { 1.0f, 0.75f, 0.0f, 1.0f };
+		static const vec4_t white = { 1.0f, 1.0f, 1.0f, 1.0f };
+		char buff[1024];
+
+		memset( buff, 0, sizeof( buff ) );
+		DC->getCVarString( g_editItem->cvar, buff, sizeof( buff ) );
+		DC->fillRect( -400, 0, 1440, 26, bar );
+		DC->fillRect( -400, 26, 1440, 1, edge );
+		DC->drawText( 20, 17, 0.3f, white, va( "%s %s|", g_editItem->text ? g_editItem->text : "", buff ), 0, 0, 0 );
+	}
+
+	// tell the engine when a text field has the keys, so a touch device can bring up its keyboard
+	{
+		static int textInput = -1;
+		int want = g_editingField ? 1 : 0;
+		if ( want != textInput ) {
+			textInput = want;
+			DC->setCVar( "ui_textInput", want ? "1" : "0" );
+		}
 	}
 
 	if ( debugMode ) {

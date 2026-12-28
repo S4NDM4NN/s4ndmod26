@@ -1,0 +1,12 @@
+#include "ui_mp/menudef.h"
+
+#define GLOBAL_TEXTSCALE1	0.25
+
+{
+\\ ACCOUNT POPUP MENU \\
+// Sign in to (or make) an s4ndmod.com account and link this player to it.  The browser does the sign-in; the game
+// only takes the one-time code the account page makes and passes it to the server with /link.
+#define ACCT_NAME "account_popmenu"
+#define ACCT_BACK main
+#include "ui_mp/account_body.h"
+}

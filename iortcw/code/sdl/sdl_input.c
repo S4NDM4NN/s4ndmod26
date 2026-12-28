@@ -52,6 +52,11 @@ static SDL_Joystick *stick = NULL;
 // substring (cvar j_drone_device) rather than index, which shifts on replug.
 static SDL_Joystick *droneStick = NULL;
 static int droneIndex = -1;
+// the device index `stick` was opened from, and when IN_Init last ran (see IN_CheckJoystick)
+static int stickIndex = -1;
+static int joyInitTime;
+static int joyInitRetries;
+static int joyReopens;
 static cvar_t *j_drone_device = NULL;
 
 // default j_drone_device: comma-separated name fragments of common RC
@@ -466,6 +471,35 @@ static void IN_UpdateMenuCursor( qboolean force )
 	Com_QueueEvent( in_eventTime, SE_MOUSE, 0, 0, 0, NULL );
 }
 
+#ifdef __ANDROID__
+/*
+===============
+IN_SetMenuCursorPx
+
+Android: a finger (the Quest controller's trigger on a 2D panel) places the menu cursor at a pixel
+position.  Same conversion as IN_UpdateMenuCursor, which reads the OS mouse that touch no longer drives.
+===============
+*/
+static void IN_SetMenuCursorPx( int px, int py )
+{
+	float sx, sy, bias = 0.0f;
+
+	sx = cls.glconfig.vidWidth / 640.0f;
+	sy = cls.glconfig.vidHeight / 480.0f;
+	if( sx > sy )
+	{
+		sx = sy;
+		bias = 0.5f * ( cls.glconfig.vidWidth - 640.0f * sx );
+	}
+	if( sx <= 0.0f || sy <= 0.0f )
+		return;
+
+	Cvar_SetValue( "cl_menuAbsX", ( px - bias ) / sx );
+	Cvar_SetValue( "cl_menuAbsY", py / sy );
+	Com_QueueEvent( in_eventTime, SE_MOUSE, 0, 0, 0, NULL );
+}
+#endif
+
 /*
 ===============
 IN_MoveMenuCursor
@@ -633,6 +667,7 @@ static void IN_InitJoystick( void )
 	stick = NULL;
 	droneStick = NULL;
 	droneIndex = -1;
+	stickIndex = -1;
 	gamepad = NULL;
 	memset(&stick_state, '\0', sizeof (stick_state));
 
@@ -705,7 +740,7 @@ static void IN_InitJoystick( void )
 	if( in_joystickNo->integer < 0 || in_joystickNo->integer >= total )
 		Cvar_Set( "in_joystickNo", "0" );
 
-	in_joystickUseAnalog = Cvar_Get( "in_joystickUseAnalog", "0", CVAR_ARCHIVE );
+	in_joystickUseAnalog = Cvar_Get( "in_joystickUseAnalog", "1", CVAR_ARCHIVE );
 
 	// the gamepad is in_joystickNo, unless that is the drone radio: then use
 	// the first other device (if any), so plugging in a radio never steals
@@ -732,6 +767,7 @@ static void IN_InitJoystick( void )
 		Com_DPrintf( "No joystick opened: %s\n", SDL_GetError() );
 		return;
 	}
+	stickIndex = mainNo;
 
 #ifdef __EMSCRIPTEN__
 	// Emscripten's SDL2 port builds each browser gamepad's GUID from raw
@@ -859,6 +895,63 @@ static void IN_ShutdownJoystick( void )
 	SDL_QuitSubSystem(SDL_INIT_JOYSTICK);
 }
 
+/*
+===============
+IN_CheckJoystick
+
+A controller that is plugged in must work from the start, without "in_restart" (or "exec
+controller.cfg", which ends with one).  On Windows SDL can list a controller only a moment after
+the joystick subsystem starts (HIDAPI/RawInput devices), or open it first as a plain joystick before
+it knows it is a game controller; either way the pad stayed dead until an in_restart.  So while
+in_joystick is on and no game controller is open, once a second: open it again when SDL now lists
+one we have not opened (or the device we opened has become a game controller), and during the first
+10 s after IN_Init, when SDL lists no device at all, restart the joystick subsystem (what in_restart
+does) up to 3 times.  Plugging a pad in later is handled by the device-added events.
+===============
+*/
+static void IN_CheckJoystick( void )
+{
+	static int nextCheck;
+	int now, total, others;
+
+	if ( gamepad )
+		joyReopens = 0;
+	if ( !in_joystick || !in_joystick->integer || gamepad || joyReopens >= 5 )
+		return;
+
+	now = Sys_Milliseconds( );
+	if ( now - nextCheck < 0 )
+		return;
+	nextCheck = now + 1000;
+
+	if ( !SDL_WasInit( SDL_INIT_JOYSTICK ) || !SDL_WasInit( SDL_INIT_GAMECONTROLLER ) )
+		return;
+
+	total = SDL_NumJoysticks( );
+	others = total - ( droneStick ? 1 : 0 );
+
+	if ( ( !stick && others > 0 ) || ( stick && stickIndex >= 0 && stickIndex < total && SDL_IsGameController( stickIndex ) ) )
+	{
+		// (gives up after 5 tries that open no game controller; a device added or removed, or an
+		// in_restart, starts counting again)
+		joyReopens++;
+		Com_DPrintf( "Controller listed but not open, opening it (%d)\n", joyReopens );
+		IN_InitJoystick( );
+		return;
+	}
+
+#ifndef __EMSCRIPTEN__
+	// (a browser lists a pad only after its first button press, so there is nothing to retry there)
+	if ( total == 0 && now - joyInitTime < 10000 && joyInitRetries < 3 )
+	{
+		joyInitRetries++;
+		Com_DPrintf( "No controller listed yet, restarting the joystick subsystem (%d)\n", joyInitRetries );
+		IN_ShutdownJoystick( );
+		IN_InitJoystick( );
+	}
+#endif
+}
+
 
 static qboolean KeyToAxisAndSign(int keynum, int *outAxis, int *outSign)
 {
@@ -928,6 +1021,40 @@ static qboolean KeyToAxisAndSign(int keynum, int *outAxis, int *outSign)
 	return *outSign != 0;
 }
 
+#ifdef __ANDROID__
+#include "sdl_xr.h"
+#endif
+
+/*
+===============
+IN_PadButton / IN_PadAxis
+
+The gamepad state the engine reads.  In VR (Android) the Touch controllers stand in for a gamepad.
+===============
+*/
+static int IN_PadButton( int button )
+{
+#ifdef __ANDROID__
+	if( XR_Active( ) )
+		return XR_PadButton( button );
+#endif
+	return SDL_GameControllerGetButton( gamepad, (SDL_GameControllerButton)button );
+}
+
+static int IN_PadAxis( int axis )
+{
+#ifdef __ANDROID__
+	if( XR_Active( ) )
+	{
+		// in menus the laser pointer clicks; the trigger must not also act as the +attack key
+		if( mouseFree && ( axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT || axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT ) )
+			return 0;
+		return XR_PadAxis( axis );
+	}
+#endif
+	return SDL_GameControllerGetAxis( gamepad, (SDL_GameControllerAxis)axis );
+}
+
 /*
 ===============
 IN_GamepadMove
@@ -944,9 +1071,10 @@ static void IN_GamepadMove( void )
 	// check buttons
 	for (i = 0; i < SDL_CONTROLLER_BUTTON_MAX; i++)
 	{
-		qboolean pressed = SDL_GameControllerGetButton(gamepad, SDL_CONTROLLER_BUTTON_A + i);
+		qboolean pressed = IN_PadButton( SDL_CONTROLLER_BUTTON_A + i );
 		if (pressed != stick_state.buttons[i])
 		{
+			CL_NoteInput( CL_INPUT_PAD );
 #if SDL_VERSION_ATLEAST( 2, 0, 14 )
 			if ( i >= SDL_CONTROLLER_BUTTON_MISC1 ) {
 				Com_QueueEvent(in_eventTime, SE_KEY, K_PAD0_MISC1 + i - SDL_CONTROLLER_BUTTON_MISC1, pressed, 0, NULL);
@@ -976,8 +1104,8 @@ static void IN_GamepadMove( void )
 	// virtual cursor against a screen edge for as long as the lever sits there.
 	if ( ( Key_GetCatcher() & KEYCATCH_UI ) && !CL_VsayMenuOpen() && !( cl.snap.valid && cl.snap.ps.pm_type == PM_DRONE ) )
 	{
-		float rx = (float)SDL_GameControllerGetAxis( gamepad, SDL_CONTROLLER_AXIS_RIGHTX ) / 32767.0f;
-		float ry = (float)SDL_GameControllerGetAxis( gamepad, SDL_CONTROLLER_AXIS_RIGHTY ) / 32767.0f;
+		float rx = (float)IN_PadAxis( SDL_CONTROLLER_AXIS_RIGHTX ) / 32767.0f;
+		float ry = (float)IN_PadAxis( SDL_CONTROLLER_AXIS_RIGHTY ) / 32767.0f;
 		float deadzone = 0.20f;
 		float mag = sqrtf( rx * rx + ry * ry );
 
@@ -1043,8 +1171,8 @@ static void IN_GamepadMove( void )
 	// per-axis f.
 	float lookShapedYaw = 0.0f, lookShapedPitch = 0.0f;
 	{
-		float yawRaw   = (float)SDL_GameControllerGetAxis( gamepad, SDL_CONTROLLER_AXIS_LEFTX + j_yaw_axis->integer )   / 32767.0f;
-		float pitchRaw = (float)SDL_GameControllerGetAxis( gamepad, SDL_CONTROLLER_AXIS_LEFTX + j_pitch_axis->integer ) / 32767.0f;
+		float yawRaw   = (float)IN_PadAxis( SDL_CONTROLLER_AXIS_LEFTX + j_yaw_axis->integer )   / 32767.0f;
+		float pitchRaw = (float)IN_PadAxis( SDL_CONTROLLER_AXIS_LEFTX + j_pitch_axis->integer ) / 32767.0f;
 		float lookMag = sqrtf( yawRaw * yawRaw + pitchRaw * pitchRaw );
 
 		if ( lookMag > in_joystickThreshold->value )
@@ -1064,8 +1192,12 @@ static void IN_GamepadMove( void )
 	// check axes
 	for (i = 0; i < SDL_CONTROLLER_AXIS_MAX; i++)
 	{
-		int axis = SDL_GameControllerGetAxis(gamepad, SDL_CONTROLLER_AXIS_LEFTX + i);
+		int axis = IN_PadAxis( SDL_CONTROLLER_AXIS_LEFTX + i );
 		int oldAxis = stick_state.oldaaxes[i];
+
+		if ( abs( axis ) > 12000 ) {
+			CL_NoteInput( CL_INPUT_PAD );
+		}
 
 		// Smoothly ramp from dead zone to maximum value
 		float f = ((float)abs(axis) / 32767.0f - in_joystickThreshold->value) / (1.0f - in_joystickThreshold->value);
@@ -1378,6 +1510,27 @@ static void IN_JoyMove( void )
 		return;
 	}
 
+#ifdef __ANDROID__
+	if( XR_Active( ) )
+	{
+		float u, v;
+		static qboolean trigWas = qfalse;
+		qboolean trig = XR_PadAxis( SDL_CONTROLLER_AXIS_TRIGGERRIGHT ) > 16000;
+
+		XR_PollInput( );
+		if( mouseFree )
+		{
+			// the right controller's laser is the menu pointer; the trigger clicks
+			if( XR_GetPointer( &u, &v ) )
+				IN_SetMenuCursorPx( (int)( u * cls.glconfig.vidWidth ), (int)( v * cls.glconfig.vidHeight ) );
+			if( trig != trigWas )
+				Com_QueueEvent( in_eventTime, SE_KEY, K_MOUSE1, trig, 0, NULL );
+		}
+		trigWas = trig;
+		IN_GamepadMove( );
+		return;
+	}
+#endif
 	if (gamepad)
 	{
 		IN_GamepadMove();
@@ -1595,6 +1748,7 @@ static void IN_ProcessEvents( void )
 		switch( e.type )
 		{
 			case SDL_KEYDOWN:
+				CL_NoteInput( CL_INPUT_KBM );
 				if ( e.key.repeat && Key_GetCatcher( ) == 0 )
 					break;
 
@@ -1666,7 +1820,64 @@ static void IN_ProcessEvents( void )
 				}
 				break;
 
+#ifdef __ANDROID__
+			case SDL_FINGERDOWN:
+			case SDL_FINGERMOTION:
+			case SDL_FINGERUP:
+				CL_NoteInput( CL_INPUT_TOUCH );
+				{
+					int px = (int)( e.tfinger.x * cls.glconfig.vidWidth );
+					int py = (int)( e.tfinger.y * cls.glconfig.vidHeight );
+
+					// Fingers that must not click a menu when they lift: one that pressed a control in the game (the Menu
+					// button opens a menu under the finger) and one that pressed the Close button over a menu.
+					static SDL_FingerID noClick[8];
+					static qboolean noClickSet[8];
+					int slot, free = -1;
+
+					for( slot = 0; slot < 8; slot++ )
+					{
+						if( noClickSet[slot] && noClick[slot] == e.tfinger.fingerId ) break;
+						if( !noClickSet[slot] && free < 0 ) free = slot;
+					}
+
+					if( mouseFree )
+					{
+						if( e.type == SDL_FINGERDOWN && CL_TouchOverlayHit( (float)px, (float)py ) )
+						{
+							CL_TouchOverlayPress( );
+							if( free >= 0 ) { noClick[free] = e.tfinger.fingerId; noClickSet[free] = qtrue; }
+							break;
+						}
+						if( slot < 8 )
+						{
+							if( e.type == SDL_FINGERUP ) noClickSet[slot] = qfalse;
+							break;
+						}
+						// menus: touching/dragging only moves the cursor (so you can aim); releasing clicks
+						IN_SetMenuCursorPx( px, py );
+						if( e.type == SDL_FINGERUP )
+						{
+							Com_QueueEvent( in_eventTime, SE_KEY, K_MOUSE1, qtrue, 0, NULL );
+							Com_QueueEvent( in_eventTime, SE_KEY, K_MOUSE1, qfalse, 0, NULL );
+						}
+					}
+					else
+					{
+						if( e.type == SDL_FINGERDOWN && free >= 0 && slot == 8 ) { noClick[free] = e.tfinger.fingerId; noClickSet[free] = qtrue; }
+						else if( e.type == SDL_FINGERUP && slot < 8 ) noClickSet[slot] = qfalse;
+						// in game: the on-screen controls (cl_touch.c): stick, swipe look, buttons
+						CL_TouchEvent( e.type == SDL_FINGERDOWN ? 0 : ( e.type == SDL_FINGERMOTION ? 1 : 2 ),
+							(int)e.tfinger.fingerId, (float)px, (float)py );
+					}
+				}
+				break;
+#endif
+
 			case SDL_MOUSEMOTION:
+				if ( e.motion.which != SDL_TOUCH_MOUSEID && ( e.motion.xrel || e.motion.yrel ) ) {
+					CL_NoteInput( CL_INPUT_KBM );
+				}
 				if( mouseActive )
 				{
 					if( !e.motion.xrel && !e.motion.yrel )
@@ -1677,6 +1888,9 @@ static void IN_ProcessEvents( void )
 
 			case SDL_MOUSEBUTTONDOWN:
 			case SDL_MOUSEBUTTONUP:
+				if ( e.button.which != SDL_TOUCH_MOUSEID ) {
+					CL_NoteInput( CL_INPUT_KBM );
+				}
 				{
 					int b;
 					switch( e.button.button )
@@ -1708,6 +1922,7 @@ static void IN_ProcessEvents( void )
 
 			case SDL_CONTROLLERDEVICEADDED:
 			case SDL_CONTROLLERDEVICEREMOVED:
+				joyReopens = 0;
 				if (in_joystick->integer)
 					IN_InitJoystick();
 				break;
@@ -1715,6 +1930,7 @@ static void IN_ProcessEvents( void )
 			case SDL_JOYDEVICEADDED:
 			case SDL_JOYDEVICEREMOVED:
 				// a radio isn't an SDL game controller, so it only shows up here
+				joyReopens = 0;
 				if (in_joystick->integer)
 					IN_InitJoystick();
 				break;
@@ -1783,6 +1999,7 @@ void IN_Frame( void )
 {
 	qboolean loading;
 
+	IN_CheckJoystick( );
 	IN_JoyMove( );
 
 	// If not DISCONNECTED (main menu) or ACTIVE (in game), we're loading
@@ -1791,9 +2008,27 @@ void IN_Frame( void )
 	// update isFullscreen since it might of changed since the last vid_restart
 	cls.glconfig.isFullscreen = Cvar_VariableIntegerValue( "r_fullscreen" ) != 0;
 
+#ifdef __ANDROID__
+	Sys_AndroidAccountFrame( );
+	{
+		// the soft keyboard is only up while something takes typing: a text field in a menu (the ui sets ui_textInput),
+		// the console, or the chat line
+		static qboolean textInput = qfalse;
+		qboolean wantText = ( Cvar_VariableIntegerValue( "ui_textInput" ) && ( Key_GetCatcher( ) & KEYCATCH_UI ) ) ||
+			( Key_GetCatcher( ) & ( KEYCATCH_CONSOLE | KEYCATCH_MESSAGE ) );
+		if ( wantText != textInput ) {
+			textInput = wantText;
+			if ( wantText ) SDL_StartTextInput( ); else SDL_StopTextInput( );
+		}
+	}
+#endif
+
 #ifdef __EMSCRIPTEN__
 	// In the browser the menus always follow the real pointer (no pointer lock until a game is
 	// on screen), so the page's own buttons - settings, fullscreen - can be clicked from a menu.
+#	define MENU_POINTER_FREE 1
+#elif defined(__ANDROID__)
+	// the app window is always the whole display; menus follow the pointer
 #	define MENU_POINTER_FREE 1
 #else
 #	define MENU_POINTER_FREE ( cls.glconfig.isFullscreen && Cvar_VariableIntegerValue( "r_fullscreen" ) == 2 )
@@ -1891,7 +2126,7 @@ void IN_Init( void *windowData )
 	Cvar_Get( "cl_menuAbsX", "0", CVAR_TEMP );
 	Cvar_Get( "cl_menuAbsY", "0", CVAR_TEMP );
 
-	in_joystick = Cvar_Get( "in_joystick", "0", CVAR_ARCHIVE|CVAR_LATCH );
+	in_joystick = Cvar_Get( "in_joystick", "1", CVAR_ARCHIVE|CVAR_LATCH );
 	in_joystickThreshold = Cvar_Get( "joy_threshold", "0.10", CVAR_ARCHIVE );
 	// pixels/frame of virtual-cursor movement at full right-stick tilt,
 	// used only while a menu (including Limbo) has KEYCATCH_UI focus -
@@ -1903,7 +2138,10 @@ void IN_Init( void *windowData )
 	Cvar_Get( "com_controllerSupport", "1", CVAR_ROM );
 #endif
 
+#ifndef __ANDROID__
+	// on Android this opens the soft keyboard; it should only open for a text field
 	SDL_StartTextInput( );
+#endif
 
 	mouseAvailable = ( in_mouse->value != 0 );
 	IN_DeactivateMouse( Cvar_VariableIntegerValue( "r_fullscreen" ) != 0 );
@@ -1912,6 +2150,9 @@ void IN_Init( void *windowData )
 	Cvar_SetValue( "com_unfocused",	!( appState & SDL_WINDOW_INPUT_FOCUS ) );
 	Cvar_SetValue( "com_minimized", appState & SDL_WINDOW_MINIMIZED );
 
+	joyInitTime = Sys_Milliseconds( );
+	joyInitRetries = 0;
+	joyReopens = 0;
 	IN_InitJoystick( );
 	Com_DPrintf( "------------------------------------\n" );
 }

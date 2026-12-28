@@ -368,6 +368,49 @@ int WM_DrawObjectives( int x, int y, int width, float fade ) {
 	return y;
 }
 
+// Platform and input marks: a coloured tile for what the client runs on and a small glyph for how it is played.
+// The values are what each client reports (CS_PLAYERS "cp"/"ci"); bots get the robot tile and no input glyph, and a
+// client that reports nothing (the original game) shows as a PC.
+static qhandle_t cmPlat[5], cmIn[3];
+static qboolean cmRegistered;
+
+static int CG_DrawClientMarks( int x, int y, clientInfo_t *ci, float fade ) {
+	int plat, in;
+	vec4_t white;
+
+	if ( !cmRegistered ) {
+		static const char *pn[5] = { "pc", "web", "and", "vr", "bot" };
+		static const char *inn[3] = { "kbm", "pad", "touch" };
+		int i;
+
+		for ( i = 0; i < 5; i++ ) {
+			cmPlat[i] = trap_R_RegisterShaderNoMip( va( "gfx/s4nd/marks/mark_%s", pn[i] ) );
+		}
+		for ( i = 0; i < 3; i++ ) {
+			cmIn[i] = trap_R_RegisterShaderNoMip( va( "gfx/s4nd/marks/input_%s", inn[i] ) );
+		}
+		cmRegistered = qtrue;
+	}
+
+	if ( ci->isBot || ci->botSkill ) {
+		plat = 4;
+		in = -1;
+	} else {
+		plat = ( ci->platform >= 0 && ci->platform < 4 ) ? ci->platform : 0;
+		in = ( ci->inputMethod >= 0 && ci->inputMethod < 3 ) ? ci->inputMethod : -1;
+	}
+
+	white[0] = white[1] = white[2] = 1.0f;
+	white[3] = fade;
+	trap_R_SetColor( white );
+	CG_DrawPic( x, y + 1, 14, 14, cmPlat[plat] );
+	if ( in >= 0 ) {
+		CG_DrawPic( x + 16, y + 2, 12, 12, cmIn[in] );
+	}
+	trap_R_SetColor( NULL );
+	return 30;
+}
+
 static void WM_DrawClientScore( int x, int y, score_t *score, float *color, float fade ) {
 	int maxchars, offset;
 	float tempx;
@@ -416,30 +459,65 @@ static void WM_DrawClientScore( int x, int y, score_t *score, float *color, floa
 	maxchars = 17;
 	offset = 0;
 
-	// the end-of-round replay is about to show this player's play of the game: mark them with a star
-	if ( cg.snap->ps.pm_type == PM_INTERMISSION && score->client == cg.replayClientNum &&
-		 ( cg.replayPhase == REPLAY_PHASE_SCOREBOARD || cg.replayPhase == REPLAY_PHASE_COUNTDOWN ) ) {
-		CG_DrawPic( tempx + 1, y + 2, 12, 12, cgs.media.replayStar );
-		offset += 14;
-		tempx += 14;
-		maxchars -= 2;
+	// The gutter, left of the row (the frame starts 15 units left of x), holds the icons that used to push the marks
+	// and the name over: the objective carrier or the out-of-lives skull (a player has at most one of them), and,
+	// at the end of the round, the play-of-the-game star.  They share the same square; the star is drawn over the
+	// other icon, partly see-through so that one still shows.
+	{
+		qhandle_t below = 0;
+		qboolean star = qfalse;
+
+		if ( ci->team != TEAM_SPECTATOR ) {
+			if ( ci->powerups & ( ( 1 << PW_REDFLAG ) | ( 1 << PW_BLUEFLAG ) ) ) {
+				below = trap_R_RegisterShader( "models/multiplayer/treasure/treasure" );
+			} else if ( score->respawnsLeft == -2 ) {
+				below = cgs.media.scoreEliminatedShader;
+			}
+		}
+		if ( cg.snap->ps.pm_type == PM_INTERMISSION && score->client == cg.replayClientNum &&
+			 ( cg.replayPhase == REPLAY_PHASE_SCOREBOARD || cg.replayPhase == REPLAY_PHASE_COUNTDOWN ) ) {
+			star = qtrue;
+		}
+		if ( cg_scoreGutter.integer == 1 ) {
+			// the star over the other icon, same square, partly see-through so that one still shows
+			if ( below ) {
+				CG_DrawPic( tempx - 15, y + 1, 14, 14, below );
+			}
+			if ( star ) {
+				vec4_t see;
+
+				see[0] = see[1] = see[2] = 1.f;
+				see[3] = below ? 0.55f * fade : 1.f;
+				trap_R_SetColor( see );
+				CG_DrawPic( tempx - 15, y + 1, 14, 14, cgs.media.replayStar );
+				trap_R_SetColor( NULL );
+			}
+		} else if ( cg_scoreGutter.integer == 2 ) {
+			// the star fills the slot; the other icon is a small badge at its bottom right
+			if ( star ) {
+				CG_DrawPic( tempx - 14, y + 3, 12, 12, cgs.media.replayStar );
+				if ( below ) {
+					CG_DrawPic( tempx - 8, y + 9, 8, 8, below );
+				}
+			} else if ( below ) {
+				CG_DrawPic( tempx - 14, y + 3, 12, 12, below );
+			}
+		} else {
+			// one icon at a time: the star, else the objective or the skull
+			qhandle_t one = star ? cgs.media.replayStar : below;
+
+			if ( one ) {
+				CG_DrawPic( tempx - 15, y + 1, 14, 14, one );
+			}
+		}
 	}
 
-	if ( ci->team != TEAM_SPECTATOR ) {
-		if ( ci->powerups & ( ( 1 << PW_REDFLAG ) | ( 1 << PW_BLUEFLAG ) ) ) {
-			CG_DrawPic( tempx - 4, y - 4, 24, 24, trap_R_RegisterShader( "models/multiplayer/treasure/treasure" ) );
-			offset += 16;
-			tempx += 16;
-			maxchars -= 2;
-		}
+	if ( cg_clientMarks.integer && ci->team != TEAM_SPECTATOR ) {
+		int used = CG_DrawClientMarks( tempx, y, ci, fade );
 
-		// draw the skull icon if out of lives
-		if ( score->respawnsLeft == -2 ) {
-			CG_DrawPic( tempx, y, 18, 18, cgs.media.scoreEliminatedShader );
-			offset += 18;
-			tempx += 18;
-			maxchars -= 2;
-		}
+		offset += used;
+		tempx += used;
+		maxchars -= ( used + 7 ) / 8;
 	}
 
 	// draw name

@@ -73,7 +73,7 @@ itemDef
 		type ITEM_TYPE_BIND
 		text "Open Limbo Menu:"
 		cvar "OpenLimboMenu"
-		rect 99 105 256 12
+		rect 99 125 256 12
 		textfont	UI_FONT_NORMAL
 		textalign ITEM_ALIGN_RIGHT
 		textalignx 128
@@ -92,7 +92,7 @@ itemDef
 		type ITEM_TYPE_BIND
 		text "Show Scores:"
 		cvar "+scores"
-		rect 99 135 256 12
+		rect 99 155 256 12
 		textalign ITEM_ALIGN_RIGHT
 		textfont	UI_FONT_NORMAL
 		textalignx 128 
@@ -111,7 +111,7 @@ itemDef {
 	type ITEM_TYPE_BIND
 	text "Chat:"
 	cvar "messagemode"
-	rect 99 30 256 12
+	rect 99 50 256 12
 	textfont	UI_FONT_NORMAL
       	textalign ITEM_ALIGN_RIGHT
       	textalignx 128
@@ -130,7 +130,7 @@ itemDef {
 		type ITEM_TYPE_BIND
 		text "Team Chat:"
 		cvar "messagemode2"
-		rect 99 45 256 12
+		rect 99 65 256 12
       		textalign ITEM_ALIGN_RIGHT
 		textfont	UI_FONT_NORMAL
       		textalignx 128
@@ -149,7 +149,7 @@ itemDef {
 		type ITEM_TYPE_BIND
 		text "Quick Chat:"
 		cvar "mp_QuickMessage"
-		rect 99 60 256 12
+		rect 99 80 256 12
 			textalign ITEM_ALIGN_RIGHT
 			textalignx 128
 			textaligny 10
@@ -170,7 +170,7 @@ itemDef {
 		textfont	UI_FONT_NORMAL
 		cvar "cg_quickMessageAlt"
 		cvarFloatList { "Alpha" 0 "Numeric" 1 }
-		rect 99 75 256 12
+		rect 99 95 256 12
 			textalign ITEM_ALIGN_RIGHT
 			textalignx 128
 			textaligny 10
@@ -190,7 +190,7 @@ itemDef {
 		type ITEM_TYPE_MULTI		
 		text "Show compass:"
 		textfont	UI_FONT_NORMAL
-		rect 99 150 256 12
+		rect 99 170 256 12
 		cvar "cg_drawCompass"
 		cvarFloatList { "Off" 0 "On" 1 }
 		textalign ITEM_ALIGN_RIGHT
@@ -207,7 +207,7 @@ itemDef {
 		name view
 		type ITEM_TYPE_MULTI		
 		text "Team Overlay:"
-		rect 99 90 256 12
+		rect 99 110 256 12
 		textfont	UI_FONT_NORMAL
 		cvar "cg_drawteamoverlay"
 		cvarFloatList { "Off" 0 "Short" 1 "Long" 2 }
@@ -225,7 +225,7 @@ itemDef {
 		name view
 		type ITEM_TYPE_MULTI		
 		text "Chat Icon Time:"
-		rect 99 120 256 12
+		rect 99 140 256 12
 		cvar "cg_voicespritetime"
 		cvarFloatList { "Short" 3000 "Normal" 6000 "Long" 12000 "Really Long" 24000 }
 		textalign ITEM_ALIGN_RIGHT
@@ -245,7 +245,7 @@ itemDef {
 		text "Net Data Rate:"
 		cvar "rate"
 		cvarFloatList { "<=28.8k" 2500 "33.6k" 3000 "56k" 4000 "ISDN" 5000 "LAN/CABLE/xDSL" 25000  }
-		rect 99 165 256 12
+		rect 99 185 256 12
 		textalign ITEM_ALIGN_RIGHT
 		textalignx 128
 		textaligny 10
@@ -264,7 +264,7 @@ itemDef {
 		text "Language:"
 		cvar "cl_language"
 		cvarFloatList { "English" 0 "French" 1 "German" 2 "Italian" 3 "Spanish" 4 }
-		rect 99 195 256 12
+		rect 99 215 256 12
    		textalign ITEM_ALIGN_RIGHT
    		textalignx 128
    		textaligny 10
@@ -279,7 +279,7 @@ itemDef {
 
 itemDef {
 		name			allow_download
-		rect			99 180 256 12		
+		rect			99 200 256 12		
 		textfont		UI_FONT_NORMAL
 		type			ITEM_TYPE_MULTI
  		style			WINDOW_STYLE_FILLED
@@ -298,7 +298,7 @@ itemDef {
 itemDef {
 		name			window_limbo_name
 		visible			1
-		rect			99 215 256 15		
+		rect			99 30 256 15		
 		forecolor		1 1 1 1
 		backcolor		0 0 0 0
 		outlinecolor		1 1 0 .5

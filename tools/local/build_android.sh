@@ -47,6 +47,7 @@ case "${1:-modules}" in
     SDL_CFLAGS="-I$S/src/SDL2-2.30.9/include -I$S/gl4es-opt/include -I$S/src/OpenXR-SDK/include" SDL_LIBS="-L$S/sdl-build -lSDL2" release > $S/client.log 2>&1 || true
   grep -E "error:" $S/client.log | grep -v "undefined symbol: main" | head -30
   B=$S/eb/release-linux-arm64
+  cp -r $R/android/app/src/main/res/mipmap* $A/app/src/main/res/      # the S4NDMoD icon replaces SDL's default
   $CC++ -shared -o $S/libmain.so $(find $B/client $B/renderer $B/splines -name "*.o") $S/gl4es-opt/lib/libGL.a -L$S/sdl-build -lSDL2 -L$S/xr-build/src/loader -lopenxr_loader -llog -landroid -ldl -lm -lz -lGLESv2 -lEGL -Wl,--no-undefined
   echo $S/libmain.so ;;
 

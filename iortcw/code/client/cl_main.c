@@ -4574,6 +4574,18 @@ void CL_Init( void ) {
 	Cmd_AddCommand( "openaccount", CL_OpenAccount_f );
 	Cmd_AddCommand( "accountlogin", CL_AccountLogin_f );
 	Cmd_AddCommand( "openstats", CL_OpenStats_f );
+	{
+		// the launcher passes +set ui_acctUser/ui_acctKey (who this install is linked as, and its player key)
+		char u[64], k[64];
+
+		Cvar_VariableStringBuffer( "ui_acctUser", u, sizeof( u ) );
+		Cvar_VariableStringBuffer( "ui_acctKey", k, sizeof( k ) );
+		if ( u[0] ) {
+			Cvar_Set( "ui_acctLine", va( "Signed in as %s", u ) );
+		} else if ( k[0] ) {
+			Cvar_Set( "ui_acctLine", "Not signed in" );
+		}
+	}
 
 	Cmd_AddCommand( "setRecommended", CL_SetRecommended_f );
 

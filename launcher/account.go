@@ -336,6 +336,17 @@ func readIdentity(path string) (seed []byte, q byte, ok bool) {
 	return b[:32], b[32], true
 }
 
+// Info is who this install was last linked as and its full public player key, for the game's menus (blank when not known).
+func (a *Account) Info() (user, key string) {
+	user = a.readFile().Username
+	if a.dir != nil {
+		if seed, _, ok := readIdentity(a.identityFile()); ok {
+			key = pubOf(seed)
+		}
+	}
+	return
+}
+
 func (a *Account) currentKeyShort() string {
 	if a.dir == nil {
 		return ""

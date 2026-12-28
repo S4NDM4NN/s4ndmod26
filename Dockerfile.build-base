@@ -85,3 +85,40 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl unzip ca-c
     && rm -f /tmp/install-android-ndk.sh
 ENV ANDROID_NDK_HOME=/opt/android-ndk
 ENV ANDROID_API=29
+
+# ── Android app (APK): the engine, SDL2, gl4es and the OpenXR loader for arm64, packaged with gradle ──────────────
+# Built on top of android-build-base (trimmed NDK).  The libraries are compiled in a throw-away stage (it needs cmake
+# and the git checkouts) and only their outputs are copied over, so the pushed layers stay small.  The debug signing
+# key is made here once, so every APK built from this image is signed with the same key and installs over the last.
+FROM android-build-base AS android-deps-builder
+ARG CMAKE_VERSION=3.28.3
+COPY tools/ci/build-android-deps.sh /tmp/build-android-deps.sh
+RUN apt-get update && apt-get install -y --no-install-recommends git make \
+    && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p /opt/cmake \
+    && curl -fsSL "https://github.com/Kitware/CMake/releases/download/v${CMAKE_VERSION}/cmake-${CMAKE_VERSION}-linux-x86_64.tar.gz" \
+       | tar xz -C /opt/cmake --strip-components=1
+ENV PATH=/opt/cmake/bin:$PATH
+RUN /tmp/build-android-deps.sh /opt/android-work
+
+FROM android-build-base AS android-apk-build-base
+ARG JDK_URL=https://api.adoptium.net/v3/binary/latest/17/ga/linux/x64/jdk/hotspot/normal/eclipse
+ARG CMDLINE_TOOLS_URL=https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+RUN apt-get update && apt-get install -y --no-install-recommends make gcc libc6-dev \
+    && rm -rf /var/lib/apt/lists/*
+RUN mkdir -p /opt/jdk-17 && curl -fsSL "$JDK_URL" | tar xz -C /opt/jdk-17 --strip-components=1
+ENV JAVA_HOME=/opt/jdk-17
+ENV PATH=/opt/jdk-17/bin:$PATH
+ENV ANDROID_SDK_ROOT=/opt/android-sdk
+RUN mkdir -p /opt/android-sdk/cmdline-tools /tmp/cmdtools \
+    && curl -fsSL -o /tmp/cmdtools.zip "$CMDLINE_TOOLS_URL" \
+    && unzip -q /tmp/cmdtools.zip -d /tmp/cmdtools \
+    && mv /tmp/cmdtools/cmdline-tools /opt/android-sdk/cmdline-tools/latest \
+    && rm -rf /tmp/cmdtools /tmp/cmdtools.zip \
+    && (yes || true) | /opt/android-sdk/cmdline-tools/latest/bin/sdkmanager --licenses >/dev/null \
+    && /opt/android-sdk/cmdline-tools/latest/bin/sdkmanager "platforms;android-34" "build-tools;34.0.0" "build-tools;33.0.1"
+RUN mkdir -p /root/.android \
+    && keytool -genkeypair -keystore /root/.android/debug.keystore -storepass android -keypass android -alias androiddebugkey \
+       -keyalg RSA -keysize 2048 -validity 36500 -dname "CN=Android Debug,O=Android,C=US"
+COPY --from=android-deps-builder /opt/android-work /opt/android-work
+ENV ANDROID_WORK=/opt/android-work

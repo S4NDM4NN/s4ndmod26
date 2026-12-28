@@ -13,7 +13,8 @@ ZIP="${NDK_ZIP:-$WORK/ndk.zip}"
 if [ -z "${NDK_ZIP:-}" ]; then
 	curl -fsSL -o "$ZIP" "https://dl.google.com/android/repository/android-ndk-${VERSION}-linux.zip"
 fi
-unzip -q "$ZIP" "android-ndk-${VERSION}/toolchains/llvm/prebuilt/linux-x86_64/*" "android-ndk-${VERSION}/source.properties" -d "$WORK"
+unzip -q "$ZIP" "android-ndk-${VERSION}/toolchains/llvm/prebuilt/linux-x86_64/*" "android-ndk-${VERSION}/source.properties" \
+	"android-ndk-${VERSION}/build/*" "android-ndk-${VERSION}/sources/android/cpufeatures/*" -d "$WORK"
 
 SRC="$WORK/android-ndk-${VERSION}/toolchains/llvm/prebuilt/linux-x86_64"
 DST="$DEST/toolchains/llvm/prebuilt/linux-x86_64"
@@ -37,4 +38,9 @@ for a in arm-linux-androideabi i686-linux-android x86_64-linux-android riscv64-l
 done
 cp -a "$SRC/sysroot/usr/lib/aarch64-linux-android" "$DST/sysroot/usr/lib/"
 cp -a "$WORK/android-ndk-${VERSION}/source.properties" "$DEST/"
+# the cmake toolchain file (build/cmake) that SDL2, gl4es and the OpenXR loader are built with: under 1 MB
+cp -a "$WORK/android-ndk-${VERSION}/build" "$DEST/"
+# SDL2 compiles the NDK's cpu-features source
+mkdir -p "$DEST/sources/android"
+cp -a "$WORK/android-ndk-${VERSION}/sources/android/cpufeatures" "$DEST/sources/android/"
 echo "installed NDK ${VERSION} (arm64 toolchain only) in $DEST"

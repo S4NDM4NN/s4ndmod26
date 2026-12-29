@@ -81,24 +81,6 @@ RUN printf '#pragma once\n#define MOD_BUILD_VERSION "S4NDMoD %s"\n' "${VERSION}"
 # OpenXR loader, packaged by gradle.  tools/local/build_android.sh does the work, as on a developer machine.  The APK
 # is debug-signed with the key kept in the base image, so a new build installs over the last one.  It is served by the
 # website (downloads/s4ndmod26.apk), not part of the game images.
-FROM repo.s4ndmod.com/s4ndmod/s4ndmod26-build-base:android-apk AS game-android-apk
-ARG VERSION=dev
-ENV ANDROID_WORK=/opt/android-work
-WORKDIR /build
-COPY iortcw /build/iortcw
-COPY mod /build/mod
-COPY omnibot /build/omnibot
-COPY third_party/zlib /build/third_party/zlib
-COPY android /build/android
-COPY tools/local/build_android.sh /build/tools/local/build_android.sh
-COPY tools/ci/build-android-modules.sh /build/tools/ci/build-android-modules.sh
-RUN printf '#pragma once\n#define MOD_BUILD_VERSION "S4NDMoD %s"\n' "${VERSION}" > mod/src/game/g_version.h \
-    && /build/tools/local/build_android.sh modules \
-    && /build/tools/local/build_android.sh client \
-    && ANDROID_VERSION_NAME="${VERSION}" ANDROID_VERSION_CODE="$(( ($(date +%s) - $(date -d 2026-01-01 +%s)) / 60 ))" \
-       /build/tools/local/build_android.sh apk \
-    && mkdir -p /out && cp "$ANDROID_WORK/apk/app/build/outputs/apk/debug/app-debug.apk" /out/s4ndmod26.apk
-
 # ── Windows 64-bit (iortcw Windows) ───────────────────────────────────────────
 FROM game-src-windows AS game-win-64
 ARG VERSION=dev
@@ -315,6 +297,28 @@ ARG VERSION=dev
 RUN mkdir -p /out && zip -rq "/out/s4ndmod26_${VERSION}.pk3" .
 
 # ── iortcw dedicated server ────────────────────────────────────────────────────
+# ── Android app (built after the pk3, which goes inside it) ───────────────────
+FROM repo.s4ndmod.com/s4ndmod/s4ndmod26-build-base:android-apk AS game-android-apk
+ARG VERSION=dev
+ENV ANDROID_WORK=/opt/android-work
+WORKDIR /build
+COPY iortcw /build/iortcw
+COPY mod /build/mod
+COPY omnibot /build/omnibot
+COPY third_party/zlib /build/third_party/zlib
+COPY android /build/android
+COPY tools/local/build_android.sh /build/tools/local/build_android.sh
+COPY tools/ci/build-android-modules.sh /build/tools/ci/build-android-modules.sh
+# The app is built last: the mod pk3 this build serves goes inside it, so a fresh install already has the pk3 that
+# matches this build's server (its arm64 modules are the ones in the APK's library folder).
+COPY --from=pk3-builder /out/s4ndmod26_*.pk3 /build/pk3/
+RUN printf '#pragma once\n#define MOD_BUILD_VERSION "S4NDMoD %s"\n' "${VERSION}" > mod/src/game/g_version.h \
+    && /build/tools/local/build_android.sh modules \
+    && /build/tools/local/build_android.sh client \
+    && ANDROID_PK3="$(ls /build/pk3/s4ndmod26_*.pk3)" ANDROID_VERSION_NAME="${VERSION}" ANDROID_VERSION_CODE="$(( ($(date +%s) - $(date -d 2026-01-01 +%s)) / 60 ))" \
+       /build/tools/local/build_android.sh apk \
+    && mkdir -p /out && cp "$ANDROID_WORK/apk/app/build/outputs/apk/debug/app-debug.apk" /out/s4ndmod26.apk
+
 FROM repo.s4ndmod.com/s4ndmod/s4ndmod26-build-base:linux AS iortcw-builder
 ARG VERSION=dev
 

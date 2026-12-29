@@ -1578,10 +1578,16 @@ int FS_FindVM(void **startSearch, char *found, int foundlen, const char *name, q
 
 		if(!unpure && Q_stricmp(name, "qagame"))
 		{
-			// a pure server compares the pk3 each side loaded its cgame and ui from, so mark the one that has them
+			// a pure server compares the pk3 each side loaded its cgame and ui from, so mark the one that has them as
+			// referenced.  Only really opening a file in a pk3 does that (asking whether it is there does not).
+			fileHandle_t h;
+
 			for(search = fs_searchpaths; search; search = search->next)
-				if(search->pack && FS_FOpenFileReadDir(dllName, search, NULL, qfalse, unpure) > 0)
+				if(search->pack && FS_FOpenFileReadDir(dllName, search, &h, qfalse, unpure) > 0)
+				{
+					FS_FCloseFile(h);
 					break;
+				}
 		}
 
 		Q_strncpyz(found, apk, foundlen);

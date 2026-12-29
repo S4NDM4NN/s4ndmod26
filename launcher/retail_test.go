@@ -6,41 +6,28 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"strconv"
 	"strings"
 	"testing"
 )
 
-// The browser importer (wasm/shell.html) and the launcher must accept exactly the same official files.
-func TestRetailTableMatchesBrowser(t *testing.T) {
-	b, err := os.ReadFile(filepath.Join("..", "wasm", "shell.html"))
+// The table every importer shares (launcher, browser, Android app) is retail_paks.json; check it is sane.
+func TestRetailTableFile(t *testing.T) {
+	paks, req, err := parseRetailPaks(retailPaksJSON)
 	if err != nil {
-		t.Skip("wasm/shell.html not available")
+		t.Fatal(err)
 	}
-	re := regexp.MustCompile(`"([a-z0-9_]+\.pk3)": \[(\d+), "([0-9a-f]{64})"\]`)
-	web := map[string]retailPak{}
-	for _, m := range re.FindAllStringSubmatch(string(b), -1) {
-		n, _ := strconv.ParseInt(m[2], 10, 64)
-		web[m[1]] = retailPak{m[1], n, m[3]}
+	if len(paks) != 14 {
+		t.Errorf("expected the 14 official 1.41 paks, got %d", len(paks))
 	}
-	if len(web) != len(retailPaks) {
-		t.Fatalf("browser lists %d paks, launcher %d", len(web), len(retailPaks))
+	if strings.Join(req, ",") != "pak0.pk3,mp_pak0.pk3,mp_pak1.pk3" {
+		t.Errorf("required packs: %v", req)
 	}
-	rm := regexp.MustCompile(`var REQUIRED = \[([^\]]*)\]`).FindStringSubmatch(string(b))
-	if rm == nil {
-		t.Fatal("REQUIRED list not found in wasm/shell.html")
-	}
-	var webReq []string
-	for _, q := range regexp.MustCompile(`"([^"]+)"`).FindAllStringSubmatch(rm[1], -1) {
-		webReq = append(webReq, q[1])
-	}
-	if strings.Join(webReq, ",") != strings.Join(retailRequired, ",") {
-		t.Errorf("required packs differ: browser %v launcher %v", webReq, retailRequired)
-	}
-	for _, p := range retailPaks {
-		if web[p.Name] != p {
-			t.Errorf("%s differs: browser %+v launcher %+v", p.Name, web[p.Name], p)
+	seen := map[string]bool{}
+	for _, p := range paks {
+		if seen[p.Name] || p.Name != strings.ToLower(p.Name) || !regexp.MustCompile(`^[0-9a-f]{64}$`).MatchString(p.SHA256) {
+			t.Errorf("bad entry %+v", p)
 		}
+		seen[p.Name] = true
 	}
 }
 

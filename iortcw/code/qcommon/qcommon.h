@@ -736,6 +736,7 @@ but that's a C++ construct ..
 int FS_FOpenFileRead_Filtered( const char *qpath, fileHandle_t *file, qboolean uniqueFILE, int filter_flag );
 
 int     FS_FileIsInPAK( const char *filename, int *pChecksum );
+qboolean FS_HaveRetail( void );
 // returns 1 if a file is in the PAK file, otherwise -1
 
 int     FS_Delete( char *filename );    // only works inside the 'save' directory (for deleting savegames/images)
@@ -1295,6 +1296,7 @@ void Sys_OpenWebPage( const char *url );
 #ifdef __ANDROID__
 void Sys_AndroidAccountStart( void );                                       // sign in to s4ndmod.com (sys_android_account.c)
 void Sys_AndroidAccountFrame( void );
+void Sys_AndroidImportRetail( void );                                    // open the retail-files import in the app (sys_android_account.c)
 #endif                                    // the system browser (sys_main.c)
 int Sys_GetHighQualityCPU( void );
 

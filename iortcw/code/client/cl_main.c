@@ -4230,6 +4230,21 @@ static void CL_AccountLogin_f( void ) {
 #endif
 }
 
+/*
+===============
+CL_UpgradeRetail_f
+
+The UPGRADE button on a demo install.  Only the Android app imports files itself; the launcher and the browser page have their own.
+===============
+*/
+static void CL_UpgradeRetail_f( void ) {
+#ifdef __ANDROID__
+	Sys_AndroidImportRetail();
+#else
+	Com_Printf( "Use the launcher (or the Game Files tab in the browser) to import your retail files.\n" );
+#endif
+}
+
 void CL_SetPlatformVR( qboolean vr ) {
 	if ( !cl_platform || cl_platformVR == vr ) {
 		return;
@@ -4573,6 +4588,7 @@ void CL_Init( void ) {
 	Cmd_AddCommand( "startSingleplayer", CL_startSingleplayer_f );      // NERVE - SMF
 	Cmd_AddCommand( "openaccount", CL_OpenAccount_f );
 	Cmd_AddCommand( "accountlogin", CL_AccountLogin_f );
+	Cmd_AddCommand( "upgraderetail", CL_UpgradeRetail_f );
 	Cmd_AddCommand( "openstats", CL_OpenStats_f );
 	{
 		// the launcher passes +set ui_acctUser/ui_acctKey (who this install is linked as, and its player key)

@@ -58,4 +58,5 @@ rm -f build/release-emscripten-wasm/index.html build/release-emscripten-wasm/ind
 EMSCRIPTEN=1 emmake make -j16 $COMMON VERSION=S4NDMoD_local BUILD_CLIENT=1 BUILD_SERVER=0 BUILD_GAME_SO=0 BUILD_GAME_QVM=0 BUILD_RENDERER_OPENGL1=1 BUILD_RENDERER_OPENGL2=0 release > $S/wasm_pass2.log 2>&1
 mkdir -p $S/play && cp build/release-emscripten-wasm/index.* $S/play/ && cp build/release-emscripten-wasm/main/cgame.mp.wasm build/release-emscripten-wasm/main/ui.mp.wasm $S/play/
 cp "$R"/infra/web/nginx/html/play/*.js $S/play/
+cp "$R"/launcher/retail_paks.json $S/play/
 ls -la $S/play

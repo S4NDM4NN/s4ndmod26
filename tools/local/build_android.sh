@@ -57,6 +57,8 @@ case "${1:-modules}" in
   cp $NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so $J/
   for m in cgame ui qagame; do cp $S/eb/release-linux-arm64/main/$m.mp.arm64.so $J/lib$m.mp.arm64.so; done
   # ANDROID_PK3: the mod pk3 to ship inside the app (assets/); the setup activity puts it in place on first start.
+  # the table of official retail paks, shared with the launcher and the browser, for the import screen
+  mkdir -p $A/app/src/main/assets && cp $R/launcher/retail_paks.json $A/app/src/main/assets/
   [ -n "${ANDROID_PK3:-}" ] && { mkdir -p $A/app/src/main/assets && cp "$ANDROID_PK3" $A/app/src/main/assets/; }
   printf 'sdk.dir=%s\n' "${ANDROID_SDK_ROOT:-$HOME/.local/share/android/sdk}" > $A/local.properties
   export JAVA_HOME="${JAVA_HOME:-$(ls -d $HOME/.local/share/android/jdk-17*)}" PATH="$JAVA_HOME/bin:$PATH"

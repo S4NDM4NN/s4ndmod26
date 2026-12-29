@@ -255,7 +255,7 @@ itemDef {
  
 itemDef {
 	name account
-	text "ACCOUNT"
+	text "LOGIN"
 	type 1
 	rect 548 8 84 16
 	style WINDOW_STYLE_FILLED

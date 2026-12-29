@@ -108,6 +108,31 @@ void Sys_AndroidAccountStart( void ) {
 
 /*
 =================
+Sys_AndroidImportRetail
+
+The main menu's UPGRADE button: the app opens its folder picker to import the player's retail files, then restarts the game.
+=================
+*/
+void Sys_AndroidImportRetail( void ) {
+	JNIEnv *env = (JNIEnv *)SDL_AndroidGetJNIEnv();
+	jobject activity = (jobject)SDL_AndroidGetActivity();
+	jclass cls;
+	jmethodID m;
+
+	if ( !env || !activity ) {
+		return;
+	}
+	cls = ( *env )->GetObjectClass( env, activity );
+	m = ( *env )->GetMethodID( env, cls, "importRetail", "()V" );
+	if ( m ) {
+		( *env )->CallVoidMethod( env, activity, m );
+	}
+	( *env )->DeleteLocalRef( env, cls );
+	( *env )->DeleteLocalRef( env, activity );
+}
+
+/*
+=================
 Sys_AndroidAccountFrame
 
 Every frame: the progress text from the app's thread goes into ui_acctStatus, where the account menu shows it.

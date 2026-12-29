@@ -1595,6 +1595,125 @@ static qboolean CL_XRServerMuzzle( void ) {
 
 /*
 ==================
+CL_XRUpdateMuzzle
+
+VR: where the weapon's barrel really is.  The game (cgame) knows it exactly: the weapon model's flash tag.  It writes
+the tag's position and the barrel's direction, in the view's frame, to vr_muzzleView every frame it draws the weapon
+("x y z dx dy dz"); the renderer puts the weapon in the controller's hand by mapping that frame onto the controller's
+(minus the vr_gunx/y/z shift), so the same numbers give the muzzle and barrel direction in the controller's frame.
+Every weapon then shoots from and along its own barrel, with nothing tuned by hand.  A weapon model without a
+flash tag, or numbers that stopped coming, fall back to the old fixed offset (vr_muzzlefwd past the controller).
+
+Fills xr_muzzleHand (the muzzle, controller frame, game units) and xr_barrel (the barrel's direction).
+==================
+*/
+static vec3_t xr_muzzleHand = { 18, 0, 0 };
+
+static void CL_XRUpdateMuzzle( void ) {
+	static int lastGood;
+	static vec3_t cachePos = { 0, 0, 0 }, cacheDir = { 1, 0, 0 };
+	static qboolean cacheOk;
+	cvar_t *mv = Cvar_Get( "vr_muzzleView", "", CVAR_TEMP );
+	vec3_t gunOfs, dir;
+	float v[6], len;
+	int now = cls.realtime;
+
+	gunOfs[0] = Cvar_Get( "vr_gunx", "0", CVAR_ARCHIVE )->value;
+	gunOfs[1] = Cvar_Get( "vr_guny", "0", CVAR_ARCHIVE )->value;
+	gunOfs[2] = Cvar_Get( "vr_gunz", "0", CVAR_ARCHIVE )->value;
+
+	if ( mv->string[0] && sscanf( mv->string, "%f %f %f %f %f %f", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5] ) == 6 ) {
+		VectorSet( dir, v[3], v[4], v[5] );
+		len = VectorNormalize( dir );
+		if ( len > 0.5f && Distance( vec3_origin, v ) < 80.0f ) {
+			// hand-frame muzzle: the weapon is drawn shifted by -vr_gunx/y/z in the controller's frame
+			VectorSet( cachePos, v[0] - gunOfs[0], v[1] - gunOfs[1], v[2] - gunOfs[2] );
+			// a barrel more than 25 degrees off the controller's forward is a bad tag, not a real barrel: keep it straight
+			if ( dir[0] >= 0.906f && Cvar_Get( "vr_barrelaim", "1", CVAR_ARCHIVE )->integer ) {
+				VectorCopy( dir, cacheDir );
+			} else {
+				VectorSet( cacheDir, 1, 0, 0 );
+			}
+			cacheOk = qtrue;
+			lastGood = now;
+		}
+		Cvar_Set( "vr_muzzleView", "" );	// consumed: cgame writes it again with the next frame it draws
+	}
+
+	if ( cacheOk && now - lastGood < 500 ) {
+		VectorCopy( cachePos, xr_muzzleHand );
+		VectorCopy( cacheDir, xr_barrel );
+		VectorMA( xr_muzzleHand, Cvar_Get( "vr_muzzlenudge", "0", CVAR_ARCHIVE )->value, xr_barrel, xr_muzzleHand );
+	} else {
+		VectorSet( xr_muzzleHand, Cvar_Get( "vr_gunx", "0", CVAR_ARCHIVE )->value + Cvar_Get( "vr_muzzlefwd", "18", CVAR_ARCHIVE )->value,
+				   Cvar_Get( "vr_guny", "0", CVAR_ARCHIVE )->value, Cvar_Get( "vr_gunz", "0", CVAR_ARCHIVE )->value );
+		VectorSet( xr_barrel, 1, 0, 0 );
+	}
+}
+
+/*
+==================
+CL_XRPublishMuzzle
+
+Tell cgame where the muzzle is in the world (vr_muzzleWorld), so the tracer, and anything else that starts at the
+gun, starts at the barrel and not at the player's eye.  Cleared when the weapon isn't in play.
+==================
+*/
+static void CL_XRPublishMuzzle( void ) {
+	static qboolean wasSet;
+	vec3_t eye, m;
+	int i;
+
+	if ( !XR_Active() || !xr_hand.valid || !cl.snap.valid || CL_XRFlat() ) {
+		if ( wasSet ) {
+			Cvar_Set( "vr_muzzleWorld", "" );
+			wasSet = qfalse;
+		}
+		return;
+	}
+	VectorCopy( cl.cgameClientLerpOrigin, eye );
+	if ( VectorLength( eye ) == 0.0f ) {
+		VectorCopy( cl.snap.ps.origin, eye );
+		eye[2] += cl.snap.ps.viewheight;
+	}
+	VectorAdd( eye, xr_hand.offset, m );
+	for ( i = 0; i < 3; i++ ) {
+		VectorMA( m, xr_muzzleHand[i], xr_hand.axis[i], m );
+	}
+	Cvar_Get( "vr_muzzleWorld", "", CVAR_TEMP );
+	Cvar_Set( "vr_muzzleWorld", va( "%.1f %.1f %.1f", m[0], m[1], m[2] ) );
+	wasSet = qtrue;
+}
+
+/*
+==================
+CL_XRDebug
+
+vr_debug 1: log every change of the fire button and, while it is held, the trigger and the weapon's state four times
+a second ("[xr] fire ...", to the log).  For chasing a weapon that stops firing while the trigger is held down.
+==================
+*/
+static void CL_XRDebug( const usercmd_t *cmd ) {
+	static qboolean wasAtk;
+	static int lastLog;
+	qboolean atk = ( cmd->buttons & BUTTON_ATTACK ) ? qtrue : qfalse;
+	int now = cls.realtime;
+
+	if ( !Cvar_VariableIntegerValue( "vr_debug" ) || !XR_Active() ) {
+		wasAtk = qfalse;
+		return;
+	}
+	if ( atk != wasAtk || ( atk && now - lastLog >= 250 ) ) {
+		Com_Printf( "[xr] fire atk=%d trig=%d wp=%d wstate=%d wdelay=%d wtime=%d wb=%d msec=%d t=%d\n", atk, XR_PadAxis( 5 ),
+					cl.snap.ps.weapon, cl.snap.ps.weaponstate, cl.snap.ps.weaponDelay, cl.snap.ps.weaponTime, cmd->wbuttons,
+					cls.frametime, now );
+		lastLog = now;
+	}
+	wasAtk = atk;
+}
+
+/*
+==================
 CL_XRSendMuzzle
 
 VR: tell the server where the weapon's muzzle is (relative to the eye, in world axes) so it can fire from there,
@@ -1618,9 +1737,7 @@ static void CL_XRSendMuzzle( const usercmd_t *cmd ) {
 		return;
 	}
 
-	loc[0] = Cvar_Get( "vr_gunx", "0", CVAR_ARCHIVE )->value + Cvar_Get( "vr_muzzlefwd", "18", CVAR_ARCHIVE )->value;
-	loc[1] = Cvar_Get( "vr_guny", "0", CVAR_ARCHIVE )->value;
-	loc[2] = Cvar_Get( "vr_gunz", "0", CVAR_ARCHIVE )->value;
+	VectorCopy( xr_muzzleHand, loc );
 	VectorCopy( xr_hand.offset, ofs );
 	for ( i = 0; i < 3; i++ ) {
 		VectorMA( ofs, loc[i], xr_hand.axis[i], ofs );
@@ -1674,6 +1791,7 @@ usercmd_t CL_CreateCmd( void ) {
 
 #ifdef __ANDROID__
 	// VR: the right controller aims, the head sets the walking direction
+	CL_XRUpdateMuzzle();
 	XR_ApplyAim( cl.viewangles, oldAngles[YAW], cl.snap.valid ? SHORT2ANGLE( cl.snap.ps.delta_angles[YAW] ) : 0,
 				 cl.snap.valid ? SHORT2ANGLE( cl.snap.ps.delta_angles[PITCH] ) : 0, cl.snap.valid && !CL_XRFlat(),
 				 &cmd.forwardmove, &cmd.rightmove );
@@ -1682,6 +1800,8 @@ usercmd_t CL_CreateCmd( void ) {
 	} else {
 		CL_XRCorrectAim();				// it fires from the eye: aim the eye at what the barrel points at
 	}
+	CL_XRPublishMuzzle();
+	CL_XRDebug( &cmd );
 #endif
 
 	// check to make sure the angles haven't wrapped (the drone's flip

@@ -24,6 +24,7 @@ extern qboolean xr_flatWorld;		// the 3D world is being drawn onto the flat 4:3 
 extern float xr_bodyYaw;
 extern xrEyeView_t xr_eye;
 extern xrEyeView_t xr_hand;		// the eye being drawn (valid in XR_PASS_LEFT / XR_PASS_RIGHT)
+extern vec3_t xr_barrel;		// the direction the weapon's barrel points, in the controller's frame (forward, left, up)
 
 qboolean XR_Init( int *w, int *h );
 qboolean XR_Active( void );

@@ -119,6 +119,7 @@ qboolean xr_flatWorld;
 float xr_bodyYaw;
 xrEyeView_t xr_eye;
 xrEyeView_t xr_hand;			// the right controller (the weapon hand), relative to the player's eye origin
+vec3_t xr_barrel = { 1, 0, 0 };	// the barrel's direction in the controller's frame: the game takes it from the weapon model's flash tag
 static xrEyeView_t eyes[2];
 
 static const char *eglProc( const char *name ) { return (const char *)eglGetProcAddress( name ); }
@@ -963,6 +964,7 @@ void XR_ApplyAim( float *viewangles, float yawBefore, float deltaYaw, float delt
 	static qboolean bodyInit;
 	static float bodyWorld, lastDelta;
 	float aimYaw, aimPitch, stick, a, c, sn, f, r;
+	int k;
 	vec3_t g;
 	float rr[3][3], fv[3];
 
@@ -971,9 +973,11 @@ void XR_ApplyAim( float *viewangles, float yawBefore, float deltaYaw, float delt
 	if( !XR_Active() || !inGame || !headValid || !pad.aimValid[1] )
 		return;
 
-	// where the controller points, in tracking space
+	// where the barrel points, in tracking space: the controller's own axes (forward is -Z, left is -X, up is +Y),
+	// weighted by the barrel's direction in the controller's frame (straight ahead unless the weapon model says otherwise)
 	quatAxes( &pad.aim[1].orientation, rr );
-	fv[0] = -rr[2][0]; fv[1] = -rr[2][1]; fv[2] = -rr[2][2];
+	for( k = 0; k < 3; k++ )
+		fv[k] = xr_barrel[0] * -rr[2][k] + xr_barrel[1] * -rr[0][k] + xr_barrel[2] * rr[1][k];
 	toGame( fv, g );
 	aimYaw = RAD2DEG( atan2( g[1], g[0] ) );
 	aimPitch = -RAD2DEG( asin( Com_Clamp( -1.0f, 1.0f, g[2] ) ) );

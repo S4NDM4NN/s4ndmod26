@@ -1857,6 +1857,53 @@ static qboolean CG_VRHeld( void ) {
 	return (qboolean)( vr[0] == '1' );
 }
 
+/*
+==============
+CG_VRExportMuzzle
+
+VR: tell the engine where this weapon's barrel is, from the weapon model's flash tag: the muzzle's position and the
+barrel's direction, in the view's frame ("vr_muzzleView").  The engine puts the weapon in the controller's hand by
+mapping that frame onto the controller's, so it fires the shots from, and aims them along, the barrel.  A model
+with no flash tag (knife, grenades) exports nothing and the engine keeps its fixed fallback offset.
+
+vr_debugaim 1 also draws a red laser along the barrel, to compare with where the shots land.
+==============
+*/
+static void CG_VRExportMuzzle( const refEntity_t *gun, const refEntity_t *flash ) {
+	orientation_t tag;
+	vec3_t rel;
+	float v[6];
+	char dbg[8];
+	int a;
+
+	if ( trap_R_LerpTag( &tag, gun, "tag_flash", 0 ) < 0 ) {
+		trap_Cvar_Set( "vr_muzzleView", "" );
+		return;
+	}
+	VectorSubtract( flash->origin, cg.refdef.vieworg, rel );
+	for ( a = 0; a < 3; a++ ) {
+		v[a] = DotProduct( rel, cg.refdef.viewaxis[a] );
+		v[3 + a] = DotProduct( flash->axis[0], cg.refdef.viewaxis[a] );
+	}
+	trap_Cvar_Set( "vr_muzzleView", va( "%.2f %.2f %.2f %.3f %.3f %.3f", v[0], v[1], v[2], v[3], v[4], v[5] ) );
+
+	trap_Cvar_VariableStringBuffer( "vr_debugaim", dbg, sizeof( dbg ) );
+	if ( dbg[0] == '1' ) {
+		refEntity_t beam;
+
+		memset( &beam, 0, sizeof( beam ) );
+		beam.reType = RT_RAIL_CORE;
+		beam.customShader = cgs.media.railCoreShader;
+		beam.renderfx = RF_FIRST_PERSON;
+		VectorCopy( flash->origin, beam.origin );
+		VectorMA( flash->origin, 1500, flash->axis[0], beam.oldorigin );
+		beam.shaderRGBA[0] = 255;
+		beam.shaderRGBA[3] = 255;
+		AxisClear( beam.axis );
+		trap_R_AddRefEntityToScene( &beam );
+	}
+}
+
 void CG_AddPlayerWeapon( refEntity_t *parent, playerState_t *ps, centity_t *cent ) {
 
 	refEntity_t gun;
@@ -2160,6 +2207,10 @@ void CG_AddPlayerWeapon( refEntity_t *parent, playerState_t *ps, centity_t *cent
 		}
 	} else {
 		CG_PositionRotatedEntityOnTag( &flash, &gun, "tag_flash" );
+	}
+
+	if ( vrHeld && ps && isPlayer ) {
+		CG_VRExportMuzzle( &gun, &flash );
 	}
 
 	// store this position for other cgame elements to access
@@ -5196,6 +5247,27 @@ CG_CalcMuzzlePoint
 static qboolean CG_CalcMuzzlePoint( int entityNum, vec3_t muzzle ) {
 	vec3_t forward, right, up;
 	centity_t   *cent;
+
+	if ( entityNum == cg.snap->ps.clientNum && !cg.renderingThirdPerson && CG_VRHeld() ) {
+		// VR: the barrel's real position, worked out by the engine (the weapon is in the player's hand)
+		char buf[64];
+		const char *p = buf;
+		float v[3];
+		int i;
+
+		trap_Cvar_VariableStringBuffer( "vr_muzzleWorld", buf, sizeof( buf ) );
+		for ( i = 0; i < 3 && p; i++ ) {
+			v[i] = atof( p );
+			p = strchr( p, ' ' );
+			if ( p ) {
+				p++;
+			}
+		}
+		if ( i == 3 && buf[0] ) {
+			VectorCopy( v, muzzle );
+			return qtrue;
+		}
+	}
 
 	if ( entityNum == cg.snap->ps.clientNum ) {
 		VectorCopy( cg.snap->ps.origin, muzzle );

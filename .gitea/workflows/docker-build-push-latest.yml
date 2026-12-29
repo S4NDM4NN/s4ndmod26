@@ -207,6 +207,35 @@ jobs:
           docker tag "$REG/s4ndmod26-web:$WEB_VERSION" "$REG/s4ndmod26-web:latest"
           docker push "$REG/s4ndmod26-web:latest"
 
+      # Google Play: a push to main that built a new game version also builds the release-signed app bundle and puts it
+      # on the internal testing track (promotion to production is a separate step: tools/ci/play-publish.sh promote).
+      # Never for pull requests: the upload key and the Play service account must not be readable by PR code.  Skipped
+      # when the game was not rebuilt (nothing new to ship) or the secrets are not set.
+      - name: Build and upload the Android bundle to Google Play (internal testing)
+        if: gitea.event_name == 'push' && env.BUILD_GAME == '1'
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          ANDROID_UPLOAD_KEYSTORE_B64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_B64 }}
+          ANDROID_UPLOAD_KEY_ENV: ${{ secrets.ANDROID_UPLOAD_KEY_ENV }}
+        run: |
+          set -eu
+          if [ -z "$PLAY_SERVICE_ACCOUNT_JSON" ] || [ -z "$ANDROID_UPLOAD_KEYSTORE_B64" ] || [ -z "$ANDROID_UPLOAD_KEY_ENV" ]; then
+            echo "Play secrets are not set; skipping the Play upload"
+            exit 0
+          fi
+          umask 077
+          D="$RUNNER_TEMP/play"; rm -rf "$D"; mkdir -p "$D/out"
+          trap 'rm -rf "$D"' EXIT
+          printf '%s' "$ANDROID_UPLOAD_KEYSTORE_B64" | tr -d '\r\n ' | base64 -d > "$D/upload.jks"
+          printf '%s\n' "$ANDROID_UPLOAD_KEY_ENV" > "$D/upload.env"
+          printf '%s' "$PLAY_SERVICE_ACCOUNT_JSON" > "$D/service-account.json"
+          docker build --target android-aab-out --output "type=local,dest=$D/out" \
+            --build-arg VERSION="$GAME_VERSION" --build-arg CACHE_BUST="${{ github.sha }}" \
+            --secret id=play_keystore,src="$D/upload.jks" --secret id=play_keyenv,src="$D/upload.env" .
+          ls -la "$D/out"
+          PLAY_SERVICE_ACCOUNT_FILE="$D/service-account.json" PLAY_RELEASE_NOTES="S4NDMoD $GAME_VERSION" \
+            tools/ci/play-publish.sh upload "$D/out/s4ndmod26.aab" "$GAME_VERSION"
+
       # Everything above piles up on the runner's shared Docker daemon (Unraid host) across every push, so drop
       # the tags once pushed (the build cache stays).
       - name: Clean up local images

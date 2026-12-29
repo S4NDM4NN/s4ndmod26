@@ -54,6 +54,8 @@ case "${1:-modules}" in
   cp $S/xr-build/src/loader/libopenxr_loader.so $J/
   cp $NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so $J/
   for m in cgame ui qagame; do cp $S/eb/release-linux-arm64/main/$m.mp.arm64.so $J/lib$m.mp.arm64.so; done
+  # ANDROID_PK3: the mod pk3 to ship inside the app (assets/); the setup activity puts it in place on first start.
+  [ -n "${ANDROID_PK3:-}" ] && { mkdir -p $A/app/src/main/assets && cp "$ANDROID_PK3" $A/app/src/main/assets/; }
   printf 'sdk.dir=%s\n' "${ANDROID_SDK_ROOT:-$HOME/.local/share/android/sdk}" > $A/local.properties
   export JAVA_HOME="${JAVA_HOME:-$(ls -d $HOME/.local/share/android/jdk-17*)}" PATH="$JAVA_HOME/bin:$PATH"
   # ANDROID_VERSION_CODE / ANDROID_VERSION_NAME: stamped into the manifest (CI sets them).

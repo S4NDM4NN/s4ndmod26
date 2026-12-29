@@ -92,10 +92,13 @@ COPY third_party/zlib /build/third_party/zlib
 COPY android /build/android
 COPY tools/local/build_android.sh /build/tools/local/build_android.sh
 COPY tools/ci/build-android-modules.sh /build/tools/ci/build-android-modules.sh
+# The app is built last: the mod pk3 this build serves goes inside it, so a fresh install already has the pk3 that
+# matches this build's server (its arm64 modules are the ones in the APK's library folder).
+COPY --from=pk3-builder /out/s4ndmod26_*.pk3 /build/pk3/
 RUN printf '#pragma once\n#define MOD_BUILD_VERSION "S4NDMoD %s"\n' "${VERSION}" > mod/src/game/g_version.h \
     && /build/tools/local/build_android.sh modules \
     && /build/tools/local/build_android.sh client \
-    && ANDROID_VERSION_NAME="${VERSION}" ANDROID_VERSION_CODE="$(( ($(date +%s) - $(date -d 2026-01-01 +%s)) / 60 ))" \
+    && ANDROID_PK3="$(ls /build/pk3/s4ndmod26_*.pk3)" ANDROID_VERSION_NAME="${VERSION}" ANDROID_VERSION_CODE="$(( ($(date +%s) - $(date -d 2026-01-01 +%s)) / 60 ))" \
        /build/tools/local/build_android.sh apk \
     && mkdir -p /out && cp "$ANDROID_WORK/apk/app/build/outputs/apk/debug/app-debug.apk" /out/s4ndmod26.apk
 

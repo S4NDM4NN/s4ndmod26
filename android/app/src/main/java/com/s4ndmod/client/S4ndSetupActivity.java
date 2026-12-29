@@ -158,7 +158,46 @@ public class S4ndSetupActivity extends Activity {
         return DEFAULT_SITE;
     }
 
+    /** The mod pk3 that came inside this app (assets/s4ndmod26_*.pk3), or null for a build without one. */
+    private String bundledPk3() {
+        try {
+            String[] l = getAssets().list("");
+            if (l != null) for (String n : l) if (n.startsWith("s4ndmod26_") && n.endsWith(".pk3")) return n;
+        } catch (java.io.IOException ignored) { }
+        return null;
+    }
+
+    /**
+     * Put the pk3 that shipped with this app in place, once per app version, replacing any older mod pk3 (a server
+     * that runs something newer sends its own when you join).  Copied to a .tmp first, so a stop half way leaves nothing
+     * that looks like a pk3.
+     */
+    private void installBundledPk3() {
+        String name = bundledPk3();
+        if (name == null) return;
+        File dir = new File(root(), "s4ndmod26");
+        File dst = new File(dir, name);
+        android.content.SharedPreferences sp = getSharedPreferences("setup", MODE_PRIVATE);
+        if (name.equals(sp.getString("bundled", "")) && dst.isFile() && dst.length() > 0) return;
+        try {
+            dir.mkdirs();
+            File tmp = new File(dir, name + ".tmp");
+            java.io.InputStream in = getAssets().open(name);
+            java.io.OutputStream out = new java.io.FileOutputStream(tmp);
+            byte[] b = new byte[65536];
+            int n;
+            while ((n = in.read(b)) > 0) out.write(b, 0, n);
+            out.close();
+            in.close();
+            File[] l = dir.listFiles();
+            if (l != null) for (File f : l) if (f.getName().startsWith("s4ndmod26_") && !f.equals(tmp)) f.delete();
+            if (!tmp.renameTo(dst)) { tmp.delete(); return; }
+            sp.edit().putString("bundled", name).apply();
+        } catch (Exception ignored) { }
+    }
+
     private void begin() {
+        installBundledPk3();
         if (haveDemo() && haveMod()) { startGame(); return; }
         ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
         final Runnable go = new Runnable() { @Override public void run() { startDownload(); } };

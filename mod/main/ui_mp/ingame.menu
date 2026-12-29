@@ -255,15 +255,15 @@ itemDef {
  
 itemDef {
 	name account
-	text "ACCOUNT"
+	text "ACCOUNT LOGIN"
 	type 1
-	rect 548 8 84 16
+	rect 514 8 118 16
 	style WINDOW_STYLE_FILLED
 	border 1
 	bordercolor .5 .5 .5 .5
 	textstyle 6
 	textalign 1
-	textalignx 42
+	textalignx 59
 	textaligny 12
 	textfont	UI_FONT_NORMAL
 	textscale .22

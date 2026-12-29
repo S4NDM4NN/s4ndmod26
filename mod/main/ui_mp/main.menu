@@ -637,7 +637,7 @@ itemDef {
 		type 0
 		style 0	
 		textstyle 6
-		rect 475 436 170 14 
+		rect 470 4 170 14 
 		textalign 0
 		textfont UI_FONT_NORMAL
 		textscale .2
@@ -667,7 +667,7 @@ itemDef {
 
 	itemDef {
 		name accountbtn
-		text "ACCOUNT"
+		text "ACCOUNT LOGIN"
 		type 1
 		style 0	
 		textstyle 6

@@ -1859,6 +1859,36 @@ static qboolean CG_VRHeld( void ) {
 
 /*
 ==============
+CG_VRMuzzleWorld
+
+VR: the weapon's real muzzle in the world ("vr_muzzleWorld", worked out by the engine from the controller), or false when
+it isn't known.  The gun is drawn in the hand by the renderer, so positions taken from the gun's model here are where it
+would be in an ordinary first-person view, not where it is.
+==============
+*/
+static qboolean CG_VRMuzzleWorld( vec3_t out ) {
+	char buf[64];
+	const char *p = buf;
+	float v[3];
+	int i;
+
+	trap_Cvar_VariableStringBuffer( "vr_muzzleWorld", buf, sizeof( buf ) );
+	for ( i = 0; i < 3 && p; i++ ) {
+		v[i] = atof( p );
+		p = strchr( p, ' ' );
+		if ( p ) {
+			p++;
+		}
+	}
+	if ( i == 3 && buf[0] ) {
+		VectorCopy( v, out );
+		return qtrue;
+	}
+	return qfalse;
+}
+
+/*
+==============
 CG_VRExportMuzzle
 
 VR: tell the engine where this weapon's barrel is, from the weapon model's flash tag: the muzzle's position and the
@@ -2305,9 +2335,15 @@ void CG_AddPlayerWeapon( refEntity_t *parent, playerState_t *ps, centity_t *cent
 	}
 
 	if ( ps || cg.renderingThirdPerson || !isPlayer ) {
+		vec3_t flameOrg;
+		qboolean flameVR = ( vrHeld && ps && isPlayer && weaponNum == WP_FLAMETHROWER && CG_VRMuzzleWorld( flameOrg ) ) ? qtrue : qfalse;
+
+		if ( !flameVR ) {
+			VectorCopy( flash.origin, flameOrg );
+		}
 		if ( firing ) {
-			// Ridah, Flamethrower effect
-			CG_FlamethrowerFlame( cent, flash.origin );
+			// Ridah, Flamethrower effect (VR: from the nozzle in the player's hand)
+			CG_FlamethrowerFlame( cent, flameOrg );
 
 			// make a dlight for the flash
 			if ( weapon->flashDlightColor[0] || weapon->flashDlightColor[1] || weapon->flashDlightColor[2] ) {
@@ -2319,14 +2355,17 @@ void CG_AddPlayerWeapon( refEntity_t *parent, playerState_t *ps, centity_t *cent
 		} else {
 			if ( weaponNum == WP_FLAMETHROWER ) {
 				AxisToAngles( flash.axis, angles );
+				if ( flameVR ) {
+					VectorCopy( cent->lerpAngles, angles );     // the barrel's direction, not the unmoved gun's
+				}
 // JPW NERVE
 				weaponNum = BG_FindAmmoForWeapon( WP_FLAMETHROWER );
 				if ( ps ) {
 					if ( ps->ammoclip[weaponNum] ) {
-						CG_FireFlameChunks( cent, flash.origin, angles, 1.0, qfalse );
+						CG_FireFlameChunks( cent, flameOrg, angles, 1.0, qfalse );
 					}
 				} else {
-					CG_FireFlameChunks( cent, flash.origin, angles, 1.0, qfalse );
+					CG_FireFlameChunks( cent, flameOrg, angles, 1.0, qfalse );
 				}
 // jpw
 			}

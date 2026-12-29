@@ -1756,6 +1756,8 @@ static vec3_t flameChunkMaxs = { 4,  4,  4};
 
 #define SQR_SIN_T 0.44 // ~ sqr(sin(20))
 
+static qboolean G_VRMuzzleActive( gentity_t *ent, vec3_t out );
+
 void Weapon_FlamethrowerFire( gentity_t *ent ) {
 	vec3_t start;
 	vec3_t trace_start;
@@ -1766,9 +1768,11 @@ void Weapon_FlamethrowerFire( gentity_t *ent ) {
 	start[2] += ent->client->ps.viewheight;
 	VectorCopy( start, trace_start );
 
-	VectorMA( start, -8, swForward, start );
-	VectorMA( start, 10, swRight, start );
-	VectorMA( start, -6, swUp, start );
+	if ( !G_VRMuzzleActive( ent, start ) ) {        // a VR player's flames start at the nozzle in their hand
+		VectorMA( start, -8, swForward, start );
+		VectorMA( start, 10, swRight, start );
+		VectorMA( start, -6, swUp, start );
+	}
 
 	// prevent flame thrower cheat, run & fire while aiming at the ground, don't get hurt
 	// 72 total box height, 18 xy -> 77 trace radius (from view point towards the ground) is enough to cover the area around the feet

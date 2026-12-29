@@ -852,7 +852,9 @@ void XR_FrameEnd( void )
 		static int frames;
 		static int lastWorld;
 		lastWorld += frameWorld;
-		if( ++frames >= 90 )
+		if( !Cvar_VariableIntegerValue( "vr_debug" ) )
+			frames = lastWorld = 0;		// off: no read-back of the targets, no log
+		else if( ++frames >= 90 )
 		{
 			unsigned char px[3][4] = { { 0 } };
 			int k;

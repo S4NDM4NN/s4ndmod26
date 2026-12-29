@@ -25,6 +25,13 @@ extern float xr_bodyYaw;
 extern xrEyeView_t xr_eye;
 extern xrEyeView_t xr_hand;		// the eye being drawn (valid in XR_PASS_LEFT / XR_PASS_RIGHT)
 extern vec3_t xr_barrel;		// the direction the weapon's barrel points, in the controller's frame (forward, left, up)
+extern xrEyeView_t xr_offhand;	// the left controller, relative to the player's eye origin (valid when tracked)
+extern int xr_twoHanded;		// set by the client each frame: the weapon in hand takes both hands (0 = no / not in play)
+extern float xr_muzzleDist;		// set by the client each frame: how far the muzzle is in front of the right hand (game units)
+extern qboolean xr_gripped;		// the left hand is holding the weapon's fore end
+extern int xr_reloadable;		// set by the client each frame: the weapon in hand takes a magazine
+#define XR_EVT_GRENADE 1		// the left hand grabbed at the grenade pouch
+#define XR_EVT_RELOAD  2		// a magazine from the pouch was brought to the weapon
 
 qboolean XR_Init( int *w, int *h );
 qboolean XR_Active( void );
@@ -41,6 +48,10 @@ void XR_PollInput( void );
 int XR_PadAxis( int sdlAxis );
 int XR_PadButton( int sdlButton );
 qboolean XR_GetPointer( float *u, float *v );
+void XR_Haptic( int hand, float amplitude, float seconds );
+float XR_Squeeze( int hand );
+int XR_TakeEvents( void );
+qboolean XR_FireBlocked( void );
 
 #endif
 

@@ -111,6 +111,9 @@ static qboolean viewsValid;
 static qboolean refSet;
 static float refPos[3];
 static float headYaw, headPitch;
+static float headPosT[3];			// the head in tracking space
+static qboolean headPosValid;
+static int xrEvents;			// XR_EVT_* waiting for the client
 static qboolean headValid;
 
 // exported to the renderer and client
@@ -119,6 +122,11 @@ qboolean xr_flatWorld;
 float xr_bodyYaw;
 xrEyeView_t xr_eye;
 xrEyeView_t xr_hand;			// the right controller (the weapon hand), relative to the player's eye origin
+xrEyeView_t xr_offhand;			// the left controller
+int xr_twoHanded;
+int xr_reloadable;
+float xr_muzzleDist = 18.0f;
+qboolean xr_gripped;
 vec3_t xr_barrel = { 1, 0, 0 };	// the barrel's direction in the controller's frame: the game takes it from the weapon model's flash tag
 static xrEyeView_t eyes[2];
 
@@ -136,7 +144,7 @@ static XrPath xrPath( const char *s )
 // ---------------------------------------------------------------------------------------------
 
 static XrActionSet inSet;
-static XrAction actTrigger, actSqueeze, actThumb, actThumbClick, actA, actB, actX, actY, actMenu, actAim;
+static XrAction actTrigger, actSqueeze, actThumb, actThumbClick, actA, actB, actX, actY, actMenu, actAim, actHaptic;
 static XrPath handPath[2];
 static XrSpace aimSpace[2];
 
@@ -189,6 +197,7 @@ static qboolean setupInput( void )
 	actY          = makeAction( XR_ACTION_TYPE_BOOLEAN_INPUT, "button_y",    "Y", 0 );
 	actMenu       = makeAction( XR_ACTION_TYPE_BOOLEAN_INPUT, "menu",        "Menu", 0 );
 	actAim        = makeAction( XR_ACTION_TYPE_POSE_INPUT,    "aim",         "Aim pose", 2 );
+	actHaptic     = makeAction( XR_ACTION_TYPE_VIBRATION_OUTPUT, "haptic",   "Haptic", 2 );
 
 #define BIND( act, path ) do { b[n].action = act; b[n].binding = xrPath( path ); n++; } while( 0 )
 	for( h = 0; h < 2; h++ )
@@ -198,6 +207,7 @@ static qboolean setupInput( void )
 		Com_sprintf( buf, sizeof( buf ), "%s/input/thumbstick", hand[h] );        BIND( actThumb, buf );
 		Com_sprintf( buf, sizeof( buf ), "%s/input/thumbstick/click", hand[h] );  BIND( actThumbClick, buf );
 		Com_sprintf( buf, sizeof( buf ), "%s/input/aim/pose", hand[h] );          BIND( actAim, buf );
+		Com_sprintf( buf, sizeof( buf ), "%s/output/haptic", hand[h] );           BIND( actHaptic, buf );
 	}
 	BIND( actX, "/user/hand/left/input/x/click" );
 	BIND( actY, "/user/hand/left/input/y/click" );
@@ -579,6 +589,8 @@ static void toGame( const float v[3], vec3_t out )
 	out[2] = v[1];
 }
 
+static void gripCorrect( XrPosef *r, const XrPosef *l );
+
 static void computePose( const XrPosef *pose, xrEyeView_t *e, float bodyYaw )
 {
 	float r[3][3], neg[3], f[3];
@@ -703,6 +715,10 @@ void XR_FrameBegin( qboolean world )
 		headYaw = RAD2DEG( atan2( g[1], g[0] ) );
 		headPitch = -RAD2DEG( asin( Com_Clamp( -1.0f, 1.0f, g[2] ) ) );
 		headValid = qtrue;
+		headPosT[0] = hl.pose.position.x;
+		headPosT[1] = hl.pose.position.y;
+		headPosT[2] = hl.pose.position.z;
+		headPosValid = qtrue;
 
 		if( !refSet )
 		{
@@ -730,12 +746,25 @@ void XR_FrameBegin( qboolean world )
 
 	// the weapon hand
 	xr_hand.valid = qfalse;
+	xr_offhand.valid = qfalse;
 	{
-		XrSpaceLocation al = { XR_TYPE_SPACE_LOCATION };
-		if( XR_SUCCEEDED( xrLocateSpace( aimSpace[1], xrLocal, xrLastTime, &al ) ) &&
+		XrSpaceLocation al = { XR_TYPE_SPACE_LOCATION }, ll = { XR_TYPE_SPACE_LOCATION };
+		qboolean rv = XR_SUCCEEDED( xrLocateSpace( aimSpace[1], xrLocal, xrLastTime, &al ) ) &&
 			( al.locationFlags & XR_SPACE_LOCATION_ORIENTATION_VALID_BIT ) &&
-			( al.locationFlags & XR_SPACE_LOCATION_POSITION_VALID_BIT ) )
+			( al.locationFlags & XR_SPACE_LOCATION_POSITION_VALID_BIT );
+		qboolean lv = XR_SUCCEEDED( xrLocateSpace( aimSpace[0], xrLocal, xrLastTime, &ll ) ) &&
+			( ll.locationFlags & XR_SPACE_LOCATION_ORIENTATION_VALID_BIT ) &&
+			( ll.locationFlags & XR_SPACE_LOCATION_POSITION_VALID_BIT );
+
+		if( lv )
+			computePose( &ll.pose, &xr_offhand, xr_bodyYaw );
+		if( rv )
+		{
+			// held with both hands: the weapon is drawn along the line between them
+			if( lv && xr_gripped )
+				gripCorrect( &al.pose, &ll.pose );
 			computePose( &al.pose, &xr_hand, xr_bodyYaw );
+		}
 	}
 
 	acquireTarget( &tgtHud );
@@ -1041,6 +1070,276 @@ static qboolean getBool( XrAction a, int hand )
 	return qfalse;
 }
 
+
+// ---------------------------------------------------------------------------------------------
+// two-handed weapons
+//
+// A weapon that takes both hands is held by squeezing the left grip with the left hand on the
+// weapon's fore end (anywhere between the right hand and just past the muzzle).  While held, the
+// line from the right hand to the left hand is where the weapon points, which is far steadier than
+// one wrist, and the weapon is drawn along it.  vr_twohand: 0 = off, 1 = steadies the aim when held,
+// 2 = the weapon will not fire unless it is held with both hands.
+// ---------------------------------------------------------------------------------------------
+
+static void quatMul( const XrQuaternionf *a, const XrQuaternionf *b, XrQuaternionf *o )
+{
+	o->w = a->w * b->w - a->x * b->x - a->y * b->y - a->z * b->z;
+	o->x = a->w * b->x + a->x * b->w + a->y * b->z - a->z * b->y;
+	o->y = a->w * b->y - a->x * b->z + a->y * b->w + a->z * b->x;
+	o->z = a->w * b->z + a->x * b->y - a->y * b->x + a->z * b->w;
+}
+
+// where the barrel points, in tracking space, for a controller orientation
+static void barrelTracking( const XrQuaternionf *q, float out[3] )
+{
+	float rr[3][3];
+	int k;
+
+	quatAxes( q, rr );
+	for( k = 0; k < 3; k++ )
+		out[k] = xr_barrel[0] * -rr[2][k] + xr_barrel[1] * -rr[0][k] + xr_barrel[2] * rr[1][k];
+}
+
+static float vec3Len( const float v[3] ) { return sqrtf( v[0] * v[0] + v[1] * v[1] + v[2] * v[2] ); }
+
+// turn the right controller's pose so the barrel lies along the line from the right hand to the left
+static void gripCorrect( XrPosef *r, const XrPosef *l )
+{
+	float b[3], d[3], c[3], w, n;
+	XrQuaternionf q, o;
+
+	barrelTracking( &r->orientation, b );
+	d[0] = l->position.x - r->position.x;
+	d[1] = l->position.y - r->position.y;
+	d[2] = l->position.z - r->position.z;
+	n = vec3Len( d );
+	if( n < 0.10f || vec3Len( b ) < 0.5f )
+		return;				// hands on top of each other: the line means nothing
+	d[0] /= n; d[1] /= n; d[2] /= n;
+	n = vec3Len( b );
+	b[0] /= n; b[1] /= n; b[2] /= n;
+
+	c[0] = b[1] * d[2] - b[2] * d[1];
+	c[1] = b[2] * d[0] - b[0] * d[2];
+	c[2] = b[0] * d[1] - b[1] * d[0];
+	w = 1.0f + b[0] * d[0] + b[1] * d[1] + b[2] * d[2];
+	if( w < 0.0001f )
+		return;				// pointing exactly backwards: leave it
+	q.x = c[0]; q.y = c[1]; q.z = c[2]; q.w = w;
+	n = sqrtf( q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w );
+	q.x /= n; q.y /= n; q.z /= n; q.w /= n;
+	quatMul( &q, &r->orientation, &o );
+	r->orientation = o;
+}
+
+void XR_Haptic( int hand, float amplitude, float seconds )
+{
+	XrHapticVibration v = { XR_TYPE_HAPTIC_VIBRATION };
+	XrHapticActionInfo hi = { XR_TYPE_HAPTIC_ACTION_INFO };
+
+	if( !XR_Active() || actHaptic == XR_NULL_HANDLE || hand < 0 || hand > 1 )
+		return;
+	v.amplitude = amplitude;
+	v.duration = (XrDuration)( seconds * 1000000000.0 );
+	v.frequency = XR_FREQUENCY_UNSPECIFIED;
+	hi.action = actHaptic;
+	hi.subactionPath = handPath[hand];
+	xrApplyHapticFeedback( xrSess, &hi, (const XrHapticBaseHeader *)&v );
+}
+
+float XR_Squeeze( int hand )
+{
+	return ( hand >= 0 && hand <= 1 ) ? pad.squeeze[hand] : 0.0f;
+}
+
+qboolean XR_FireBlocked( void )
+{
+	return ( xr_twoHanded && !xr_gripped && Cvar_Get( "vr_twohand", "2", CVAR_ARCHIVE )->integer >= 2 ) ? qtrue : qfalse;
+}
+
+// once per frame, after the controllers are read: grab / let go, and turn the right pose onto the grip line
+static void updateGrip( void )
+{
+	static float lastSqueeze, lastTrigger;
+	float rel[3], b[3], n, t, dist, sep, perp[3], L, radius, upm;
+	qboolean was = xr_gripped;
+	int mode = Cvar_Get( "vr_twohand", "2", CVAR_ARCHIVE )->integer;
+	float sq = pad.squeeze[0];
+
+	if( !xr_twoHanded || mode <= 0 || !pad.aimValid[0] || !pad.aimValid[1] )
+	{
+		xr_gripped = qfalse;
+		if( was && xr_twoHanded )
+			XR_Haptic( 0, 0.2f, 0.05f );
+		lastSqueeze = sq;
+		lastTrigger = pad.trigger[1];
+		return;
+	}
+
+	upm = Cvar_Get( "vr_unitsPerMeter", "37", CVAR_ARCHIVE )->value;
+	if( upm < 1.0f )
+		upm = 37.0f;
+	L = Com_Clamp( 0.30f, 1.0f, xr_muzzleDist / upm );
+	radius = Cvar_Get( "vr_gripRadius", "0.14", CVAR_ARCHIVE )->value;
+
+	rel[0] = pad.aim[0].position.x - pad.aim[1].position.x;
+	rel[1] = pad.aim[0].position.y - pad.aim[1].position.y;
+	rel[2] = pad.aim[0].position.z - pad.aim[1].position.z;
+	sep = vec3Len( rel );
+	barrelTracking( &pad.aim[1].orientation, b );
+	n = vec3Len( b );
+	if( n > 0.0001f ) { b[0] /= n; b[1] /= n; b[2] /= n; }
+	t = rel[0] * b[0] + rel[1] * b[1] + rel[2] * b[2];
+	perp[0] = rel[0] - b[0] * t; perp[1] = rel[1] - b[1] * t; perp[2] = rel[2] - b[2] * t;
+	dist = vec3Len( perp );
+
+	if( !xr_gripped )
+	{
+		// a grab has to start on the weapon: the grip goes down while the hand is there
+		if( sq >= 0.6f && lastSqueeze < 0.6f && t > 0.10f && t < L + 0.10f && dist < radius )
+		{
+			xr_gripped = qtrue;
+			XR_Haptic( 0, 0.6f, 0.06f );
+			XR_Haptic( 1, 0.3f, 0.04f );
+		}
+	}
+	else if( sq < 0.35f || sep > 1.0f )
+	{
+		xr_gripped = qfalse;
+		XR_Haptic( 0, 0.25f, 0.05f );
+	}
+
+	// a trigger pulled on a weapon that is not held properly: a short click on the hand, so it is clear why nothing fired
+	if( !xr_gripped && mode >= 2 && pad.trigger[1] > 0.7f && lastTrigger <= 0.7f )
+		XR_Haptic( 1, 0.15f, 0.03f );
+
+	lastSqueeze = sq;
+	lastTrigger = pad.trigger[1];
+
+	if( xr_gripped )
+		gripCorrect( &pad.aim[1], &pad.aim[0] );
+}
+
+
+// ---------------------------------------------------------------------------------------------
+// pouches
+//
+// Two places on the body, fixed to the head's heading (so they turn with the player, and a crouch carries them
+// down): the grenade pouch at the left hip and the magazine pouch at the left front of the belt.  A grab there
+// (the left grip goes down with the left hand inside) takes a grenade, or a magazine, which is put in with the
+// right hand's weapon by bringing the hand to it.  The client picks the events up: XR_TakeEvents.
+// ---------------------------------------------------------------------------------------------
+
+
+int XR_TakeEvents( void )
+{
+	int e = xrEvents;
+
+	xrEvents = 0;
+	return e;
+}
+
+// the left hand relative to the head, along the head's heading: forward, left, up (metres)
+static qboolean leftInHeadFrame( float out[3] )
+{
+	float rel[3], c, s;
+	vec3_t g;
+
+	if( !headPosValid || !pad.aimValid[0] )
+		return qfalse;
+	rel[0] = pad.aim[0].position.x - headPosT[0];
+	rel[1] = pad.aim[0].position.y - headPosT[1];
+	rel[2] = pad.aim[0].position.z - headPosT[2];
+	toGame( rel, g );
+	c = cos( DEG2RAD( headYaw ) );
+	s = sin( DEG2RAD( headYaw ) );
+	out[0] = g[0] * c + g[1] * s;
+	out[1] = -g[0] * s + g[1] * c;
+	out[2] = g[2];
+	return qtrue;
+}
+
+// how far into a zone (a sphere) the point is: below 1 = inside
+static float zoneFill( const float p[3], float fwd, float left, float up, float radius )
+{
+	float d[3];
+
+	d[0] = p[0] - fwd; d[1] = p[1] - left; d[2] = p[2] - up;
+	return vec3Len( d ) / radius;
+}
+
+static void updatePouches( void )
+{
+	static float lastSq;
+	static qboolean magHeld;
+	float sq = pad.squeeze[0], p[3], scale;
+	qboolean rising = ( sq >= 0.6f && lastSq < 0.6f ) ? qtrue : qfalse;
+
+	lastSq = sq;
+	if( xr_gripped || !pad.aimValid[0] || !pad.aimValid[1] )
+	{
+		magHeld = qfalse;
+		return;
+	}
+	scale = Cvar_Get( "vr_pouchScale", "1", CVAR_ARCHIVE )->value;
+	if( scale < 0.3f )
+		scale = 0.3f;
+
+	if( magHeld )
+	{
+		float rel[3], b[3], n, t, dist, upm = Cvar_Get( "vr_unitsPerMeter", "37", CVAR_ARCHIVE )->value;
+
+		if( sq < 0.35f || !xr_reloadable )
+		{
+			magHeld = qfalse;				// dropped it
+			XR_Haptic( 0, 0.2f, 0.04f );
+			return;
+		}
+		if( upm < 1.0f )
+			upm = 37.0f;
+		rel[0] = pad.aim[0].position.x - pad.aim[1].position.x;
+		rel[1] = pad.aim[0].position.y - pad.aim[1].position.y;
+		rel[2] = pad.aim[0].position.z - pad.aim[1].position.z;
+		barrelTracking( &pad.aim[1].orientation, b );
+		n = vec3Len( b );
+		if( n > 0.0001f ) { b[0] /= n; b[1] /= n; b[2] /= n; }
+		t = rel[0] * b[0] + rel[1] * b[1] + rel[2] * b[2];
+		{
+			float perp[3] = { rel[0] - b[0] * t, rel[1] - b[1] * t, rel[2] - b[2] * t };
+			dist = vec3Len( perp );
+		}
+		// the magazine goes in near the hand that holds the weapon: just behind to a hand's length in front of it
+		if( t > -0.10f && t < 0.28f && dist < 0.17f )
+		{
+			magHeld = qfalse;
+			xrEvents |= XR_EVT_RELOAD;
+			XR_Haptic( 0, 0.9f, 0.08f );
+			XR_Haptic( 1, 0.9f, 0.08f );
+		}
+		return;
+	}
+
+	if( rising && leftInHeadFrame( p ) )
+	{
+		float g = zoneFill( p, 0.00f, 0.28f, -0.75f, 0.25f * scale );		// grenade pouch, left hip
+		float m = zoneFill( p, 0.15f, 0.10f, -0.45f, 0.17f * scale );		// magazine pouch, front of the belt
+
+		if( Cvar_VariableIntegerValue( "vr_debug" ) )
+			Com_Printf( "[xr] pouch grab at fwd=%.2f left=%.2f up=%.2f grenadeFill=%.2f magFill=%.2f\n", p[0], p[1], p[2], g, m );
+
+		if( g < 1.0f && g <= m )
+		{
+			xrEvents |= XR_EVT_GRENADE;
+			XR_Haptic( 0, 0.6f, 0.06f );
+		}
+		else if( m < 1.0f && xr_reloadable )
+		{
+			magHeld = qtrue;
+			XR_Haptic( 0, 0.5f, 0.05f );
+		}
+	}
+}
+
 /*
 ==================
 XR_PollInput
@@ -1095,6 +1394,8 @@ void XR_PollInput( void )
 			pad.aimValid[h] = qtrue;
 		}
 	}
+	updateGrip();
+	updatePouches();
 	pad.a = getBool( actA, -1 );
 	pad.b = getBool( actB, -1 );
 	pad.x = getBool( actX, -1 );
@@ -1119,7 +1420,7 @@ int XR_PadAxis( int sdlAxis )
 		case 2: return toAxis( pad.thumb[1][0] );
 		case 3: return toAxis( -pad.thumb[1][1] );
 		case 4: return toAxis( pad.trigger[0] );
-		case 5: return toAxis( pad.trigger[1] );
+		case 5: return XR_FireBlocked() ? 0 : toAxis( pad.trigger[1] );
 	}
 	return 0;
 }
@@ -1136,7 +1437,7 @@ int XR_PadButton( int sdlButton )
 		case 6: return pad.menu;
 		case 7: return pad.thumbClick[0];
 		case 8: return pad.thumbClick[1];
-		case 9: return pad.squeeze[0] > 0.6f;
+		case 9: return 0;	// the left grip is the weapon grip and the pouches' grab: it does not change weapon (the right grip does)
 		case 10: return pad.squeeze[1] > 0.6f;
 	}
 	return 0;

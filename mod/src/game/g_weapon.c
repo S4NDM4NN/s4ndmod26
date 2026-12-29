@@ -1471,6 +1471,7 @@ GRENADE LAUNCHER
 ======================================================================
 */
 extern void G_ExplodeMissilePoisonGas( gentity_t *ent );
+static qboolean G_VRThrowVelocity( gentity_t *ent, vec3_t out );
 
 gentity_t *weapon_grenadelauncher_fire( gentity_t *ent, int grenType ) {
 	gentity_t   *m, *te; // JPW NERVE
@@ -1533,6 +1534,17 @@ gentity_t *weapon_grenadelauncher_fire( gentity_t *ent, int grenType ) {
 	}
 
 	VectorScale( swForward, upangle, swForward );
+
+	// a VR player throws the grenade with their hand: it leaves the hand at the speed and in the direction the hand was moving
+	{
+		vec3_t vrVel;
+
+		if ( G_VRThrowVelocity( ent, vrVel ) ) {
+			VectorCopy( vrVel, swForward );
+			VectorCopy( swMuzzleEffect, tosspos );
+			SnapVector( tosspos );
+		}
+	}
 
 	// check for valid start spot (so you don't throw through or get stuck in a wall)
 	VectorCopy( ent->s.pos.trBase, viewpos );
@@ -1884,6 +1896,61 @@ void G_VRMuzzle_Command( gentity_t *ent ) {
 	}
 	VectorCopy( v, ent->client->vrMuzzle );
 	ent->client->vrMuzzleTime = level.time;
+}
+
+/*
+===============
+G_VRThrow_Command
+
+"vrth vx vy vz": a VR client lets go of a grenade and says how fast its hand was moving (units per second, world
+axes).  Used by the next grenade that player throws, for a moment: see G_VRThrowVelocity.
+===============
+*/
+#define VR_THROW_MAX_SPEED 1100.0f  // a little more than the fixed throw the game uses (900)
+#define VR_THROW_MAX_AGE   800      // ms
+
+void G_VRThrow_Command( gentity_t *ent ) {
+	char arg[32];
+	vec3_t v;
+	float len;
+	int i;
+
+	if ( !g_vrMuzzle.integer || trap_Argc() < 4 || !ent->client ) {
+		return;
+	}
+	for ( i = 0; i < 3; i++ ) {
+		trap_Argv( 1 + i, arg, sizeof( arg ) );
+		v[i] = atof( arg );
+	}
+	len = VectorLength( v );
+	if ( len != len ) {     // NaN
+		return;
+	}
+	if ( len > VR_THROW_MAX_SPEED ) {
+		VectorScale( v, VR_THROW_MAX_SPEED / len, v );
+	}
+	VectorCopy( v, ent->client->vrThrow );
+	ent->client->vrThrowTime = level.time;
+}
+
+/*
+===============
+G_VRThrowVelocity
+
+The velocity for a grenade a VR player is letting go of: the hand's own velocity plus the player's, if the client sent
+one in the last moment.  Used once.
+===============
+*/
+static qboolean G_VRThrowVelocity( gentity_t *ent, vec3_t out ) {
+	gclient_t *cl = ent->client;
+
+	if ( !g_vrMuzzle.integer || !cl || !cl->vrThrowTime || level.time - cl->vrThrowTime > VR_THROW_MAX_AGE ||
+		 ( ent->r.svFlags & SVF_BOT ) ) {
+		return qfalse;
+	}
+	VectorAdd( cl->vrThrow, cl->ps.velocity, out );
+	cl->vrThrowTime = 0;
+	return qtrue;
 }
 
 /*

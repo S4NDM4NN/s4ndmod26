@@ -3387,6 +3387,11 @@ void ClientCommand( int clientNum ) {
 		return;
 	}
 
+	if ( Q_stricmp( cmd, "vrth" ) == 0 ) {
+		G_VRThrow_Command( ent );        // VR clients: how fast the hand was moving as the grenade left it (g_weapon.c)
+		return;
+	}
+
 	if ( Q_stricmp( cmd, "link" ) == 0 ) {
 		G_Link_Command( ent );          // /link CODE: tie this player's key to a site account (g_auth.c)
 		return;

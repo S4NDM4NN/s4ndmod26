@@ -1651,6 +1651,155 @@ static void CL_XRUpdateMuzzle( void ) {
 	}
 }
 
+
+/*
+==================
+CL_XRUpdateHolding
+
+Tell the VR layer whether the weapon in hand takes both hands (rifles, submachine guns, the flamethrower,
+launchers), and how far its muzzle is in front of the hand.  Pistols, the knife, grenades and the like are
+one-handed.  Numbers are the game's weapon numbers (bg_public.h).
+==================
+*/
+static void CL_XRUpdateHolding( void ) {
+	qboolean two = qfalse;
+
+	if ( XR_Active() && cl.snap.valid && !CL_XRFlat() && cl.snap.ps.pm_type == PM_NORMAL && cl.snap.ps.stats[STAT_HEALTH] > 0 ) {
+		switch ( cl.snap.ps.weapon ) {
+		case 3:  case 4:  case 5:  case 7:  case 8:  case 9:	// MP40, Mauser, FG42, Panzerfaust, Venom, Flamethrower
+		case 10: case 11:										// Tesla, Speargun
+		case 14: case 15: case 16: case 18:						// Thompson, Garand, BAR, rocket launcher
+		case 19: case 20: case 21: case 22: case 23: case 24:	// sniper rifle, snooperscope, Venom (full), speargun, FG42 scope, BAR (2)
+		case 25:												// Sten
+			two = qtrue;
+			break;
+		default:
+			break;
+		}
+	}
+	xr_twoHanded = two;
+	xr_muzzleDist = xr_muzzleHand[0];
+
+	// takes a magazine: the guns, not the flamethrower, the launchers or the like
+	xr_reloadable = 0;
+	if ( XR_Active() && cl.snap.valid && !CL_XRFlat() && cl.snap.ps.pm_type == PM_NORMAL && cl.snap.ps.stats[STAT_HEALTH] > 0 ) {
+		switch ( cl.snap.ps.weapon ) {
+		case 2: case 13:										// Luger, Colt
+		case 3: case 4: case 5: case 8: case 14: case 15: case 16:	// MP40, Mauser, FG42, Venom, Thompson, Garand, BAR
+		case 19: case 20: case 21: case 23: case 24: case 25:	// sniper rifle, snooperscope, Venom (full), FG42 scope, BAR (2), Sten
+			xr_reloadable = 1;
+			break;
+		default:
+			break;
+		}
+	}
+}
+
+
+/*
+==================
+CL_XRHandGestures
+
+VR gestures that turn into game commands.
+- The grenade pouch (a grab at the left hip): select the grenades; after the throw, go back to the weapon held before.
+- The magazine pouch brought to the weapon: reload.
+- Letting go of a grenade: send how fast the hand was moving (vrth), peak speed over the last moment, times vr_throwGain,
+  so the grenade leaves the hand the way the hand was going.  The server adds the player's own velocity.
+==================
+*/
+#define XR_HIST 16
+
+static void CL_XRHandGestures( const usercmd_t *cmd ) {
+	static struct { int t; vec3_t p; } hist[XR_HIST];
+	static int hn, histCount;
+	static qboolean wasAtk, fromPouch;
+	static int reloadOffAt, returnAt;
+	qboolean atk = ( cmd->buttons & BUTTON_ATTACK ) ? qtrue : qfalse;
+	qboolean grenade, live;
+	int now = cls.realtime, ev, i, wp;
+
+	live = ( XR_Active() && cl.snap.valid && !CL_XRFlat() && xr_hand.valid ) ? qtrue : qfalse;
+	wp = cl.snap.valid ? cl.snap.ps.weapon : 0;
+	grenade = ( wp == 6 || wp == 17 || wp == 45 ) ? qtrue : qfalse;		// grenade, pineapple, smoke grenade
+
+	if ( reloadOffAt && now >= reloadOffAt ) {
+		Cbuf_AddText( "-reload\n" );
+		reloadOffAt = 0;
+	}
+	if ( !live ) {
+		wasAtk = qfalse;
+		histCount = 0;
+		returnAt = 0;
+		fromPouch = qfalse;
+		return;
+	}
+
+	// where the hand has been
+	VectorCopy( xr_hand.offset, hist[hn % XR_HIST].p );
+	hist[hn % XR_HIST].t = now;
+	hn++;
+	if ( histCount < XR_HIST ) {
+		histCount++;
+	}
+
+	// the pouches
+	ev = XR_TakeEvents();
+	if ( ( ev & XR_EVT_GRENADE ) && !grenade && cl.snap.ps.stats[STAT_HEALTH] > 0 ) {
+		Cbuf_AddText( "weaponbank 4\n" );
+		fromPouch = qtrue;
+		returnAt = 0;
+	}
+	if ( ( ev & XR_EVT_RELOAD ) && cl.snap.ps.stats[STAT_HEALTH] > 0 ) {
+		Cbuf_AddText( "+reload\n" );
+		reloadOffAt = now + 150;
+	}
+
+	// a grenade let go
+	if ( wasAtk && !atk && grenade && cl.snap.ps.stats[STAT_HEALTH] > 0 ) {
+		vec3_t best = { 0, 0, 0 };
+		float bestSpeed = 0, gain = Cvar_Get( "vr_throwGain", "3.5", CVAR_ARCHIVE )->value;
+		int newest = ( hn - 1 ) % XR_HIST;
+
+		for ( i = 1; i < histCount; i++ ) {
+			int j = ( ( hn - 1 - i ) % XR_HIST + XR_HIST ) % XR_HIST;
+			int dt = hist[newest].t - hist[j].t;
+			vec3_t v;
+			float sp;
+
+			if ( dt > 150 ) {
+				break;
+			}
+			if ( dt < 25 ) {
+				continue;
+			}
+			VectorSubtract( hist[newest].p, hist[j].p, v );
+			VectorScale( v, 1000.0f / dt, v );
+			sp = VectorLength( v );
+			if ( sp > bestSpeed ) {
+				bestSpeed = sp;
+				VectorCopy( v, best );
+			}
+		}
+		VectorScale( best, gain, best );
+		CL_AddReliableCommand( va( "vrth %d %d %d", (int)best[0], (int)best[1], (int)best[2] ), qfalse );
+		if ( Cvar_VariableIntegerValue( "vr_debug" ) ) {
+			Com_Printf( "[xr] throw hand=%.0f u/s sent=%.0f u/s\n", bestSpeed, bestSpeed * gain );
+		}
+		if ( fromPouch ) {
+			returnAt = now + 900;	// back to the weapon held before, once the throw is out
+			fromPouch = qfalse;
+		}
+	}
+	wasAtk = atk;
+
+	if ( returnAt && now >= returnAt ) {
+		returnAt = 0;
+		if ( grenade ) {
+			Cbuf_AddText( "weaplastused\n" );
+		}
+	}
+}
+
 /*
 ==================
 CL_XRPublishMuzzle
@@ -1802,6 +1951,7 @@ usercmd_t CL_CreateCmd( void ) {
 #ifdef __ANDROID__
 	// VR: the right controller aims, the head sets the walking direction
 	CL_XRUpdateMuzzle();
+	CL_XRUpdateHolding();
 	XR_ApplyAim( cl.viewangles, oldAngles[YAW], cl.snap.valid ? SHORT2ANGLE( cl.snap.ps.delta_angles[YAW] ) : 0,
 				 cl.snap.valid ? SHORT2ANGLE( cl.snap.ps.delta_angles[PITCH] ) : 0, cl.snap.valid && !CL_XRFlat(),
 				 &cmd.forwardmove, &cmd.rightmove );
@@ -1811,6 +1961,7 @@ usercmd_t CL_CreateCmd( void ) {
 		CL_XRCorrectAim();				// it fires from the eye: aim the eye at what the barrel points at
 	}
 	CL_XRPublishMuzzle();
+	CL_XRHandGestures( &cmd );
 	CL_XRDebug( &cmd );
 #endif
 

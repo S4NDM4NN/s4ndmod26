@@ -1274,6 +1274,7 @@ char    *Sys_DefaultAppPath(void);
 char    *Sys_DefaultHomePath( void );
 #ifdef __ANDROID__
 const char *Sys_AndroidInternalPath( void );
+const char *Sys_AndroidModulePath( const char *dllName );   // a game module inside the APK, "" if there is none
 #endif
 const char *Sys_Dirname( char *path );
 const char *Sys_Basename( char *path );

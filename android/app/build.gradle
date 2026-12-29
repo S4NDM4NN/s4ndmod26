@@ -9,7 +9,7 @@ android {
     defaultConfig {
         applicationId "com.s4ndmod.client"
         minSdk 26
-        targetSdk 28   // 28: keeps the game modules loadable from app storage (see sys_main.c, Sys_AndroidSetup)
+        targetSdk 34   // the game modules load from the APK itself (see sys_main.c, Sys_AndroidModulePath), so no old target is needed
         // Set by CI (-PversionCode / -PversionName): minutes since 2026-01-01 and the game version string.  A store needs
         // the code to rise with every upload; local builds keep the placeholders.
         versionCode s4ndVersionCode

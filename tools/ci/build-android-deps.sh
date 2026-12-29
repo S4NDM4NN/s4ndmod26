@@ -19,7 +19,7 @@ cd "$S"
 
 # SDL2: the shared library, plus its Java glue and gradle wrapper (android-project) for the app
 curl -fsSL "https://github.com/libsdl-org/SDL/releases/download/release-${SDL_VERSION}/SDL2-${SDL_VERSION}.tar.gz" | tar xz -C src
-cmake -S "src/SDL2-${SDL_VERSION}" -B sdl-build $TC -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TEST=OFF
+cmake -S "src/SDL2-${SDL_VERSION}" -B sdl-build $TC "-DCMAKE_SHARED_LINKER_FLAGS=-Wl,-z,max-page-size=16384" -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TEST=OFF
 cmake --build sdl-build -j"$JOBS"
 
 # gl4es: static, no X11, no EGL wrapper (SDL creates the context itself), logging to logcat.  Pinned: the app was developed and tested against this commit, and the
@@ -35,7 +35,7 @@ cp -r src/gl4es/include/. gl4es-opt/include/
 
 # OpenXR loader
 git clone --depth=1 --branch "$OPENXR_TAG" https://github.com/KhronosGroup/OpenXR-SDK.git src/OpenXR-SDK
-cmake -S src/OpenXR-SDK -B xr-build $TC -DBUILD_API_LAYERS=OFF -DBUILD_TESTS=OFF -DBUILD_TESTING=OFF
+cmake -S src/OpenXR-SDK -B xr-build $TC "-DCMAKE_SHARED_LINKER_FLAGS=-Wl,-z,max-page-size=16384" -DBUILD_API_LAYERS=OFF -DBUILD_TESTS=OFF -DBUILD_TESTING=OFF
 cmake --build xr-build -j"$JOBS" --target openxr_loader
 
 # keep only what the app build reads

@@ -5,11 +5,12 @@ def s4ndVersionName = project.findProperty('versionName') ?: '1.0'
 
 android {
     namespace "com.s4ndmod.client"
-    compileSdk 34
+    compileSdk 36
+    buildToolsVersion "36.0.0"
     defaultConfig {
         applicationId "com.s4ndmod.client"
         minSdk 26
-        targetSdk 34   // the game modules load from the APK itself (see sys_main.c, Sys_AndroidModulePath), so no old target is needed
+        targetSdk 36   // Play's minimum for new apps and updates since August 2026; the game modules load from the APK itself (see sys_main.c, Sys_AndroidModulePath)
         // Set by CI (-PversionCode / -PversionName): minutes since 2026-01-01 and the game version string.  A store needs
         // the code to rise with every upload; local builds keep the placeholders.
         versionCode s4ndVersionCode

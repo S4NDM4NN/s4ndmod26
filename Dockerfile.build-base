@@ -117,8 +117,5 @@ RUN mkdir -p /opt/android-sdk/cmdline-tools /tmp/cmdtools \
     && rm -rf /tmp/cmdtools /tmp/cmdtools.zip \
     && (yes || true) | /opt/android-sdk/cmdline-tools/latest/bin/sdkmanager --licenses >/dev/null \
     && /opt/android-sdk/cmdline-tools/latest/bin/sdkmanager "platforms;android-36" "build-tools;36.0.0"
-RUN mkdir -p /root/.android \
-    && keytool -genkeypair -keystore /root/.android/debug.keystore -storepass android -keypass android -alias androiddebugkey \
-       -keyalg RSA -keysize 2048 -validity 36500 -dname "CN=Android Debug,O=Android,C=US"
 COPY --from=android-deps-builder /opt/android-work /opt/android-work
 ENV ANDROID_WORK=/opt/android-work

@@ -1564,8 +1564,8 @@ int FS_FindVM(void **startSearch, char *found, int foundlen, const char *name, q
 
 #ifdef __ANDROID__
 	// The modules are the ones inside the APK and nothing else: Android will not run code from the app's storage and
-	// the store will not take an app that runs downloaded code.  So never look for a module in a directory or a pk3.
-	if(!enableQvm)
+	// the store will not take an app that runs downloaded code.  So never look for a module in a directory or a pk3
+	// (there is no bytecode build for Android, so vm_cgame / vm_ui do not matter here).
 	{
 		const char *apk;
 

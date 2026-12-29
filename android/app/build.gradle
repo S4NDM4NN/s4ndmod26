@@ -1,5 +1,8 @@
 plugins { id 'com.android.application' }
 
+def s4ndVersionCode = Integer.parseInt(project.findProperty('versionCode') ?: '1')
+def s4ndVersionName = project.findProperty('versionName') ?: '1.0'
+
 android {
     namespace "com.s4ndmod.client"
     compileSdk 34
@@ -7,9 +10,30 @@ android {
         applicationId "com.s4ndmod.client"
         minSdk 26
         targetSdk 28   // 28: keeps the game modules loadable from app storage (see sys_main.c, Sys_AndroidSetup)
-        versionCode 1
-        versionName "1.0"
+        // Set by CI (-PversionCode / -PversionName): minutes since 2026-01-01 and the game version string.  A store needs
+        // the code to rise with every upload; local builds keep the placeholders.
+        versionCode s4ndVersionCode
+        versionName s4ndVersionName
         ndk { abiFilters 'arm64-v8a' }
+    }
+    // Release signing comes from the environment so no key ever lives in the repo.  Without S4ND_KEYSTORE the release
+    // build is simply left unsigned.
+    signingConfigs {
+        release {
+            if (System.getenv('S4ND_KEYSTORE')) {
+                storeFile file(System.getenv('S4ND_KEYSTORE'))
+                storePassword System.getenv('S4ND_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('S4ND_KEY_ALIAS')
+                keyPassword System.getenv('S4ND_KEY_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        release {
+            debuggable false
+            minifyEnabled false
+            if (System.getenv('S4ND_KEYSTORE')) signingConfig signingConfigs.release
+        }
     }
     packagingOptions { jniLibs { useLegacyPackaging true } }   // libs must be real files on disk
     sourceSets.main { jniLibs.srcDir 'jniLibs' }

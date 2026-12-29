@@ -130,9 +130,10 @@ public class S4ndSetupActivity extends Activity {
         return f != null ? f : getFilesDir();
     }
 
+    /** The game's base pak: the free demo's, or the retail one that replaces it (a player who has pak0.pk3 needs no demo). */
     private boolean haveDemo() {
-        File f = new File(root(), "main/demopak0.pk3");
-        return f.isFile() && f.length() > 0;
+        File d = new File(root(), "main/demopak0.pk3"), r = new File(root(), "main/pak0.pk3");
+        return ( d.isFile() && d.length() > 0 ) || ( r.isFile() && r.length() > 0 );
     }
 
     private boolean haveMod() {

@@ -320,6 +320,31 @@ RUN printf '#pragma once\n#define MOD_BUILD_VERSION "S4NDMoD %s"\n' "${VERSION}"
        /build/tools/local/build_android.sh apk \
     && mkdir -p /out && cp "$ANDROID_WORK/apk/app/build/outputs/apk/debug/app-debug.apk" /out/s4ndmod26.apk
 
+# ── Android app bundle for Google Play (release-signed) ───────────────────────
+# Built on top of the APK stage (same compiled engine, modules and pk3), so only the Gradle bundle step runs again.
+# The upload key arrives as BuildKit secrets and never enters an image layer:
+#   play_keystore  the upload keystore (the .jks file)
+#   play_keyenv    NAME=value lines: S4ND_KEYSTORE_PASSWORD, S4ND_KEY_ALIAS, S4ND_KEY_PASSWORD
+# Only the CI job for a push to main builds this target (docker build --target android-aab-out --output ...).
+FROM game-android-apk AS android-aab
+ARG VERSION=dev
+SHELL ["/bin/bash", "-c"]
+# (the key file may have picked up Windows line endings on its way into the secret store: strip them)
+RUN --mount=type=secret,id=play_keystore --mount=type=secret,id=play_keyenv \
+    set -eu; \
+    while IFS='=' read -r k v; do \
+      v="${v%$'\r'}"; \
+      case "$k" in S4ND_KEYSTORE_PASSWORD|S4ND_KEY_ALIAS|S4ND_KEY_PASSWORD) export "$k=$v" ;; esac; \
+    done < /run/secrets/play_keyenv; \
+    export S4ND_KEYSTORE=/run/secrets/play_keystore; \
+    ANDROID_PK3="$(ls /build/pk3/s4ndmod26_*.pk3)" ANDROID_VERSION_NAME="${VERSION}" \
+    ANDROID_VERSION_CODE="$(( ($(date +%s) - $(date -d 2026-01-01T00:00:00Z +%s)) / 60 ))" \
+    ANDROID_BUILD=release ANDROID_BUNDLE=1 /build/tools/local/build_android.sh apk \
+    && mkdir -p /out && cp "$ANDROID_WORK"/apk/app/build/outputs/bundle/release/*.aab /out/s4ndmod26.aab
+
+FROM scratch AS android-aab-out
+COPY --from=android-aab /out/s4ndmod26.aab /
+
 FROM repo.s4ndmod.com/s4ndmod/s4ndmod26-build-base:linux AS iortcw-builder
 ARG VERSION=dev
 

@@ -1704,9 +1704,19 @@ static void CL_XRDebug( const usercmd_t *cmd ) {
 		return;
 	}
 	if ( atk != wasAtk || ( atk && now - lastLog >= 250 ) ) {
-		Com_Printf( "[xr] fire atk=%d trig=%d wp=%d wstate=%d wdelay=%d wtime=%d wb=%d msec=%d t=%d\n", atk, XR_PadAxis( 5 ),
+		// the rounds left (clip and reserve, summed over every weapon so no clip numbering is assumed): they fall while
+		// the gun really fires, so a gun that "stops" but keeps losing rounds only looks stopped (animation, sound, flash)
+		int i, clips = 0, spare = 0;
+
+		for ( i = 0; i < (int)( sizeof( cl.snap.ps.ammoclip ) / sizeof( cl.snap.ps.ammoclip[0] ) ); i++ ) {
+			clips += cl.snap.ps.ammoclip[i];
+		}
+		for ( i = 0; i < (int)( sizeof( cl.snap.ps.ammo ) / sizeof( cl.snap.ps.ammo[0] ) ); i++ ) {
+			spare += cl.snap.ps.ammo[i];
+		}
+		Com_Printf( "[xr] fire atk=%d trig=%d wp=%d wstate=%d wdelay=%d wtime=%d wb=%d clip=%d spare=%d msec=%d t=%d\n", atk, XR_PadAxis( 5 ),
 					cl.snap.ps.weapon, cl.snap.ps.weaponstate, cl.snap.ps.weaponDelay, cl.snap.ps.weaponTime, cmd->wbuttons,
-					cls.frametime, now );
+					clips, spare, cls.frametime, now );
 		lastLog = now;
 	}
 	wasAtk = atk;

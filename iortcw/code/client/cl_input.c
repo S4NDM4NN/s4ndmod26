@@ -1680,6 +1680,21 @@ static void CL_XRUpdateHolding( void ) {
 	xr_twoHanded = two;
 	xr_muzzleDist = xr_muzzleHand[0];
 
+	// which holster the weapon in hand belongs to (the weapon banks of bg_misc.c)
+	xr_currentBank = 0;
+	if ( cl.snap.valid ) {
+		switch ( cl.snap.ps.weapon ) {
+		case 1: case 12:											xr_currentBank = 1; break;	// knife
+		case 2: case 13: case 30:									xr_currentBank = 2; break;	// Luger, Colt, akimbo
+		case 3: case 4: case 5: case 7: case 8: case 9: case 14: case 15: case 16: case 18:
+		case 19: case 20: case 21: case 23: case 24: case 25:		xr_currentBank = 3; break;	// the primary weapons
+		case 6: case 17:											xr_currentBank = 4; break;	// grenades
+		case 26: case 44: case 45:									xr_currentBank = 5; break;	// syringe, pliers, smoke grenade
+		case 27: case 32: case 33: case 43:							xr_currentBank = 6; break;	// ammo, dynamite, medkit
+		default: break;
+		}
+	}
+
 	// takes a magazine: the guns, not the flamethrower, the launchers or the like
 	xr_reloadable = 0;
 	if ( XR_Active() && cl.snap.valid && !CL_XRFlat() && cl.snap.ps.pm_type == PM_NORMAL && cl.snap.ps.stats[STAT_HEALTH] > 0 ) {
@@ -1716,7 +1731,7 @@ static void CL_XRHandGestures( const usercmd_t *cmd ) {
 	static int reloadOffAt, returnAt;
 	qboolean atk = ( cmd->buttons & BUTTON_ATTACK ) ? qtrue : qfalse;
 	qboolean grenade, live;
-	int now = cls.realtime, ev, i, wp;
+	int now = cls.realtime, ev, bank, i, wp;
 
 	live = ( XR_Active() && cl.snap.valid && !CL_XRFlat() && xr_hand.valid ) ? qtrue : qfalse;
 	wp = cl.snap.valid ? cl.snap.ps.weapon : 0;
@@ -1742,13 +1757,21 @@ static void CL_XRHandGestures( const usercmd_t *cmd ) {
 		histCount++;
 	}
 
-	// the pouches
-	ev = XR_TakeEvents();
-	if ( ( ev & XR_EVT_GRENADE ) && !grenade && cl.snap.ps.stats[STAT_HEALTH] > 0 ) {
-		Cbuf_AddText( "weaponbank 4\n" );
-		fromPouch = qtrue;
-		returnAt = 0;
+	// the holsters: one weapon is out at a time, grabbing another holster swaps it in
+	bank = XR_TakeBank();
+	if ( bank && cl.snap.ps.stats[STAT_HEALTH] > 0 ) {
+		if ( bank != xr_currentBank ) {
+			Cbuf_AddText( va( "weaponbank %d\n", bank ) );
+			fromPouch = ( bank == 4 ) ? qtrue : qfalse;
+			returnAt = 0;
+			XR_Haptic( 1, 0.5f, 0.05f );
+		} else {
+			XR_Haptic( 1, 0.15f, 0.03f );	// already holding that one
+		}
 	}
+
+	// the magazine pouch
+	ev = XR_TakeEvents();
 	if ( ( ev & XR_EVT_RELOAD ) && cl.snap.ps.stats[STAT_HEALTH] > 0 ) {
 		Cbuf_AddText( "+reload\n" );
 		reloadOffAt = now + 150;

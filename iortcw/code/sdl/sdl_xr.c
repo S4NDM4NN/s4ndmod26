@@ -125,6 +125,7 @@ xrEyeView_t xr_hand;			// the right controller (the weapon hand), relative to th
 xrEyeView_t xr_offhand;			// the left controller
 int xr_twoHanded;
 int xr_reloadable;
+int xr_currentBank;
 float xr_muzzleDist = 18.0f;
 qboolean xr_gripped;
 vec3_t xr_barrel = { 1, 0, 0 };	// the barrel's direction in the controller's frame: the game takes it from the weapon model's flash tag
@@ -1222,14 +1223,22 @@ static void updateGrip( void )
 
 
 // ---------------------------------------------------------------------------------------------
-// pouches
+// holsters and the magazine pouch
 //
-// Two places on the body, fixed to the head's heading (so they turn with the player, and a crouch carries them
-// down): the grenade pouch at the left hip and the magazine pouch at the left front of the belt.  A grab there
-// (the left grip goes down with the left hand inside) takes a grenade, or a magazine, which is put in with the
-// right hand's weapon by bringing the hand to it.  The client picks the events up: XR_TakeEvents.
+// Places on the body, fixed to the head's heading (they turn with the player, and a crouch carries them
+// down).  One weapon is out at a time: a grab with the right hand (the right grip going down with the hand
+// inside a holster) takes that weapon, and what was in the hand goes back to its holster.
+//
+//   right hip     pistol                     left hip      knife
+//   over the right shoulder  primary         left chest    grenades
+//   right chest   syringe / pliers / smoke   belt, right   dynamite / medkit / ammo
+//
+// The left hand's magazine pouch (belt, left) holds the magazine: grab it there, bring it to the weapon.
+// The client picks the events up: XR_TakeBank, XR_TakeEvents.
 // ---------------------------------------------------------------------------------------------
 
+
+static int xrBankEvent;
 
 int XR_TakeEvents( void )
 {
@@ -1239,17 +1248,25 @@ int XR_TakeEvents( void )
 	return e;
 }
 
-// the left hand relative to the head, along the head's heading: forward, left, up (metres)
-static qboolean leftInHeadFrame( float out[3] )
+int XR_TakeBank( void )
+{
+	int e = xrBankEvent;
+
+	xrBankEvent = 0;
+	return e;
+}
+
+// a hand relative to the head, along the head's heading: forward, left, up (metres)
+static qboolean handInHeadFrame( int hand, float out[3] )
 {
 	float rel[3], c, s;
 	vec3_t g;
 
-	if( !headPosValid || !pad.aimValid[0] )
+	if( !headPosValid || !pad.aimValid[hand] )
 		return qfalse;
-	rel[0] = pad.aim[0].position.x - headPosT[0];
-	rel[1] = pad.aim[0].position.y - headPosT[1];
-	rel[2] = pad.aim[0].position.z - headPosT[2];
+	rel[0] = pad.aim[hand].position.x - headPosT[0];
+	rel[1] = pad.aim[hand].position.y - headPosT[1];
+	rel[2] = pad.aim[hand].position.z - headPosT[2];
 	toGame( rel, g );
 	c = cos( DEG2RAD( headYaw ) );
 	s = sin( DEG2RAD( headYaw ) );
@@ -1268,28 +1285,81 @@ static float zoneFill( const float p[3], float fwd, float left, float up, float 
 	return vec3Len( d ) / radius;
 }
 
+// the holsters, in the head's frame (forward, left, up, radius in metres), and the weapon bank each takes
+static const struct { float fwd, left, up, r; int bank; const char *name; } holster[] = {
+	{  0.00f, -0.26f, -0.72f, 0.20f, 2, "pistol" },
+	{  0.00f,  0.26f, -0.72f, 0.20f, 1, "knife" },
+	{ -0.16f, -0.22f, -0.08f, 0.22f, 3, "primary" },
+	{  0.14f,  0.20f, -0.30f, 0.14f, 4, "grenades" },
+	{  0.14f, -0.20f, -0.30f, 0.14f, 5, "special" },
+	{  0.16f, -0.08f, -0.52f, 0.14f, 6, "special 2" },
+};
+#define NUM_HOLSTERS ( (int)( sizeof( holster ) / sizeof( holster[0] ) ) )
+
 static void updatePouches( void )
 {
-	static float lastSq;
+	static float lastSqL, lastSqR;
 	static qboolean magHeld;
-	float sq = pad.squeeze[0], p[3], scale;
-	qboolean rising = ( sq >= 0.6f && lastSq < 0.6f ) ? qtrue : qfalse;
+	static int lastZone = -1;
+	float sqL = pad.squeeze[0], sqR = pad.squeeze[1], p[3], scale;
+	qboolean risingL = ( sqL >= 0.6f && lastSqL < 0.6f ) ? qtrue : qfalse;
+	qboolean risingR = ( sqR >= 0.6f && lastSqR < 0.6f ) ? qtrue : qfalse;
+	int i;
 
-	lastSq = sq;
-	if( xr_gripped || !pad.aimValid[0] || !pad.aimValid[1] )
+	lastSqL = sqL;
+	lastSqR = sqR;
+	if( !pad.aimValid[0] || !pad.aimValid[1] )
 	{
 		magHeld = qfalse;
+		lastZone = -1;
 		return;
 	}
 	scale = Cvar_Get( "vr_pouchScale", "1", CVAR_ARCHIVE )->value;
 	if( scale < 0.3f )
 		scale = 0.3f;
 
+	// the right hand: a holster
+	if( handInHeadFrame( 1, p ) )
+	{
+		int zone = -1;
+		float best = 1.0f;
+
+		for( i = 0; i < NUM_HOLSTERS; i++ )
+		{
+			float f = zoneFill( p, holster[i].fwd, holster[i].left, holster[i].up, holster[i].r * scale );
+
+			if( f < best )
+			{
+				best = f;
+				zone = i;
+			}
+		}
+		// a short tick when the hand reaches a holster, so it can be found without looking
+		if( zone != lastZone && zone >= 0 && sqR < 0.3f )
+			XR_Haptic( 1, 0.12f, 0.02f );
+		lastZone = zone;
+
+		if( risingR && zone >= 0 && pad.trigger[1] < 0.3f )
+		{
+			if( Cvar_VariableIntegerValue( "vr_debug" ) )
+				Com_Printf( "[xr] holster grab: %s (fwd=%.2f left=%.2f up=%.2f)\n", holster[zone].name, p[0], p[1], p[2] );
+			xrBankEvent = holster[zone].bank;
+		}
+	}
+	else
+		lastZone = -1;
+
+	// the left hand: the magazine pouch, and the magazine
+	if( xr_gripped )
+	{
+		magHeld = qfalse;
+		return;
+	}
 	if( magHeld )
 	{
 		float rel[3], b[3], n, t, dist, upm = Cvar_Get( "vr_unitsPerMeter", "37", CVAR_ARCHIVE )->value;
 
-		if( sq < 0.35f || !xr_reloadable )
+		if( sqL < 0.35f || !xr_reloadable )
 		{
 			magHeld = qfalse;				// dropped it
 			XR_Haptic( 0, 0.2f, 0.04f );
@@ -1319,20 +1389,13 @@ static void updatePouches( void )
 		return;
 	}
 
-	if( rising && leftInHeadFrame( p ) )
+	if( risingL && xr_reloadable && handInHeadFrame( 0, p ) )
 	{
-		float g = zoneFill( p, 0.00f, 0.28f, -0.75f, 0.25f * scale );		// grenade pouch, left hip
-		float m = zoneFill( p, 0.15f, 0.10f, -0.45f, 0.17f * scale );		// magazine pouch, front of the belt
+		float m = zoneFill( p, 0.15f, 0.10f, -0.50f, 0.16f * scale );		// belt, left of the buckle
 
 		if( Cvar_VariableIntegerValue( "vr_debug" ) )
-			Com_Printf( "[xr] pouch grab at fwd=%.2f left=%.2f up=%.2f grenadeFill=%.2f magFill=%.2f\n", p[0], p[1], p[2], g, m );
-
-		if( g < 1.0f && g <= m )
-		{
-			xrEvents |= XR_EVT_GRENADE;
-			XR_Haptic( 0, 0.6f, 0.06f );
-		}
-		else if( m < 1.0f && xr_reloadable )
+			Com_Printf( "[xr] magazine pouch grab at fwd=%.2f left=%.2f up=%.2f fill=%.2f\n", p[0], p[1], p[2], m );
+		if( m < 1.0f )
 		{
 			magHeld = qtrue;
 			XR_Haptic( 0, 0.5f, 0.05f );
@@ -1432,13 +1495,13 @@ int XR_PadButton( int sdlButton )
 	{
 		case 0: return pad.a;
 		case 1: return pad.b;
-		case 2: return pad.x;
+		case 2: return pad.thumbClick[1];		// reload, for anyone who cannot do the gesture: the right stick click
 		case 3: return pad.y;
 		case 6: return pad.menu;
 		case 7: return pad.thumbClick[0];
-		case 8: return pad.thumbClick[1];
-		case 9: return 0;	// the left grip is the weapon grip and the pouches' grab: it does not change weapon (the right grip does)
-		case 10: return pad.squeeze[1] > 0.6f;
+		case 9: return 0;		// the grips pick weapons off the body and hold them (holsters, pouches), they do not cycle weapons
+		case 10: return 0;
+		case 11: return pad.x;	// D-pad up is "use" (revive, push, open): the left X button
 	}
 	return 0;
 }

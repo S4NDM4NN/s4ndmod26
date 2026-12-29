@@ -30,7 +30,7 @@ extern int xr_twoHanded;		// set by the client each frame: the weapon in hand ta
 extern float xr_muzzleDist;		// set by the client each frame: how far the muzzle is in front of the right hand (game units)
 extern qboolean xr_gripped;		// the left hand is holding the weapon's fore end
 extern int xr_reloadable;		// set by the client each frame: the weapon in hand takes a magazine
-#define XR_EVT_GRENADE 1		// the left hand grabbed at the grenade pouch
+extern int xr_currentBank;		// set by the client each frame: the weapon bank (1..6) of the weapon in hand, 0 = none
 #define XR_EVT_RELOAD  2		// a magazine from the pouch was brought to the weapon
 
 qboolean XR_Init( int *w, int *h );
@@ -51,6 +51,7 @@ qboolean XR_GetPointer( float *u, float *v );
 void XR_Haptic( int hand, float amplitude, float seconds );
 float XR_Squeeze( int hand );
 int XR_TakeEvents( void );
+int XR_TakeBank( void );
 qboolean XR_FireBlocked( void );
 
 #endif

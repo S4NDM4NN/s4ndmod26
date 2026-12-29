@@ -1165,7 +1165,13 @@ void CL_InitUI( void ) {
 	int v;
 
 	// which edition of the base game is installed, for the main menu (the pack list changes with every FS restart)
-	Cvar_Set( "ui_edition", FS_HaveRetail() ? "Game files: Retail" : "Game files: Demo" );
+	Cvar_Set( "ui_edition", FS_HaveRetail() ? "RETAIL EDITION" : "DEMO EDITION" );
+#ifdef __ANDROID__
+	// the UPGRADE button shows on a demo install, and only where the app can do the import
+	Cvar_Set( "ui_upgrade", FS_HaveRetail() ? "0" : "1" );
+#else
+	Cvar_Set( "ui_upgrade", "0" );
+#endif
 
 	// load the dll or bytecode
 	uivm = VM_Create( "ui", CL_UISystemCalls, Cvar_VariableValue("vm_ui") );

@@ -1296,6 +1296,7 @@ void Sys_OpenWebPage( const char *url );
 #ifdef __ANDROID__
 void Sys_AndroidAccountStart( void );                                       // sign in to s4ndmod.com (sys_android_account.c)
 void Sys_AndroidAccountFrame( void );
+void Sys_AndroidImportRetail( void );                                    // open the retail-files import in the app (sys_android_account.c)
 #endif                                    // the system browser (sys_main.c)
 int Sys_GetHighQualityCPU( void );
 

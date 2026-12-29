@@ -20,6 +20,36 @@ public class S4ndActivity extends SDLActivity {
         S4ndAccount.signIn(this);
     }
 
+    private static final int REQ_IMPORT = 77;
+
+    // The engine's "upgraderetail" command (the UPGRADE button) calls this: the setup screen's importer opens on top of the
+    // game, and when it reports files imported the engine rescans its files and reloads the menu (no restart needed).
+    public void importRetail() {
+        runOnUiThread(new Runnable() {
+            @Override public void run() {
+                android.content.Intent i = new android.content.Intent(S4ndActivity.this, S4ndSetupActivity.class);
+                i.putExtra("import_retail", true);
+                i.putExtra("restart_game", true);
+                startActivityForResult(i, REQ_IMPORT);
+            }
+        });
+    }
+
+    @Override
+    protected void onActivityResult(int req, int result, android.content.Intent data) {
+        super.onActivityResult(req, result, data);
+        if (req == REQ_IMPORT && result == RESULT_OK) restartGame();
+    }
+
+    // New game files: start the app over rather than reloading the video system in place (which leaves a black
+    // screen).  The setup screen runs first on the new start; it removes the demo pak the retail one replaces.
+    private void restartGame() {
+        android.content.Intent i = new android.content.Intent(this, S4ndSetupActivity.class);
+        i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK | android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK);
+        startActivity(i);
+        android.os.Process.killProcess(android.os.Process.myPid());
+    }
+
     // Passed to the engine as its command line (argv[1..]).
     @Override
     protected String[] getArguments() {

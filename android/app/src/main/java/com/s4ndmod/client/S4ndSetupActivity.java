@@ -59,6 +59,7 @@ public class S4ndSetupActivity extends Activity {
     private Button button;
     private Button button2;
     private static final int REQ_RETAIL_FOLDER = 41;
+    private boolean restartAfter;      // opened from the running game: finish back to it (RESULT_OK once files were imported, so it rescans them)
     private volatile boolean stopped;
     private Thread worker;
 
@@ -228,9 +229,15 @@ public class S4ndSetupActivity extends Activity {
 
     private void begin() {
         installBundledPk3();
+        // the retail pak0 replaces the demo pak (an import from the running game leaves the demo for this start)
+        File retail = new File(root(), "main/pak0.pk3");
+        if (retail.isFile() && retail.length() > 0) new File(root(), "main/demopak0.pk3").delete();
         // "import_retail" (adb, or a menu button later) goes straight to the importer, for an install that already runs
         if (getIntent() != null && getIntent().getBooleanExtra("import_retail", false)) {
             getIntent().removeExtra("import_retail");
+            // from the game's UPGRADE button: straight to the folder picker; the game rescans its files once they are in
+            restartAfter = getIntent().getBooleanExtra("restart_game", false);
+            if (restartAfter) { pickRetailFolder(); return; }
             showImport();
             return;
         }
@@ -289,7 +296,11 @@ public class S4ndSetupActivity extends Activity {
     protected void onActivityResult(int req, int result, Intent data) {
         super.onActivityResult(req, result, data);
         if (req != REQ_RETAIL_FOLDER) return;
-        if (result != RESULT_OK || data == null || data.getData() == null) { showImport(); return; }
+        if (result != RESULT_OK || data == null || data.getData() == null) {
+            if (restartAfter) { finish(); return; }      // back to the game that opened this
+            showImport();
+            return;
+        }
         final Uri tree = data.getData();
         stopped = false;
         ui("Looking at the folder...", 0, null, null);
@@ -299,7 +310,7 @@ public class S4ndSetupActivity extends Activity {
                     String msg = importRetail(tree);
                     if (stopped) return;
                     if (msg != null) { ui(msg, null, "Choose another folder", new Runnable() { @Override public void run() { showImport(); } }); return; }
-                    runOnUiThread(new Runnable() { @Override public void run() { begin(); } });
+                    runOnUiThread(new Runnable() { @Override public void run() { if (restartAfter) { setResult(RESULT_OK); finish(); } else begin(); } });
                 } catch (Exception e) {
                     if (stopped) return;
                     ui("Could not import the files: " + e.getMessage(), null, "Choose another folder", new Runnable() { @Override public void run() { showImport(); } });
@@ -464,7 +475,8 @@ public class S4ndSetupActivity extends Activity {
         boolean all = true;
         for (Pak p : table) if (p.required && !haveRetail(p)) all = false;
         if (!all) return "Some required files are still missing.";
-        new File(dir, "demopak0.pk3").delete();
+        // From the running game the demo pak stays until the app starts over (the game has it open): begin() removes it.
+        if (!restartAfter) new File(dir, "demopak0.pk3").delete();
         return null;
     }
 

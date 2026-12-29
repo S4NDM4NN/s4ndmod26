@@ -3785,6 +3785,25 @@ static void FS_Startup( const char *gameName ) {
 	Com_Printf( "%d files in pk3 files\n", fs_packFiles );
 }
 
+/*
+=====================
+FS_HaveRetail
+
+True when the retail game's base pak (pak0.pk3) is loaded, false when only the free demo's demopak0.pk3 is.  The
+main menu shows which one this is.
+=====================
+*/
+qboolean FS_HaveRetail( void ) {
+	searchpath_t *sp;
+
+	for ( sp = fs_searchpaths; sp; sp = sp->next ) {
+		if ( sp->pack && !Q_stricmp( sp->pack->pakGamename, BASEGAME ) && !Q_stricmp( sp->pack->pakBasename, "pak0" ) ) {
+			return qtrue;
+		}
+	}
+	return qfalse;
+}
+
 #ifndef STANDALONE
 /*
 ===================

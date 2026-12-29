@@ -632,6 +632,23 @@ itemDef {
     }
 
 itemDef {
+		name editionline
+		cvar "ui_edition"
+		type 0
+		style 0	
+		textstyle 6
+		rect 475 436 170 14 
+		textalign 0
+		textfont UI_FONT_NORMAL
+		textscale .2
+		textalignx 2
+		textaligny 10
+		forecolor .7 .7 .7 1
+		visible 1 
+		decoration
+    }
+
+itemDef {
 		name accountline
 		cvar "ui_acctLine"
 		type 0

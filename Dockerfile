@@ -307,6 +307,7 @@ COPY mod /build/mod
 COPY omnibot /build/omnibot
 COPY third_party/zlib /build/third_party/zlib
 COPY android /build/android
+COPY launcher/retail_paks.json /build/launcher/retail_paks.json
 COPY tools/local/build_android.sh /build/tools/local/build_android.sh
 COPY tools/ci/build-android-modules.sh /build/tools/ci/build-android-modules.sh
 # The app is built last: the mod pk3 this build serves goes inside it, so a fresh install already has the pk3 that
@@ -315,7 +316,7 @@ COPY --from=pk3-builder /out/s4ndmod26_*.pk3 /build/pk3/
 RUN printf '#pragma once\n#define MOD_BUILD_VERSION "S4NDMoD %s"\n' "${VERSION}" > mod/src/game/g_version.h \
     && /build/tools/local/build_android.sh modules \
     && /build/tools/local/build_android.sh client \
-    && ANDROID_PK3="$(ls /build/pk3/s4ndmod26_*.pk3)" ANDROID_VERSION_NAME="${VERSION}" ANDROID_VERSION_CODE="$(( ($(date +%s) - $(date -d 2026-01-01 +%s)) / 60 ))" \
+    && ANDROID_PK3="$(ls /build/pk3/s4ndmod26_*.pk3)" ANDROID_VERSION_NAME="${VERSION}" ANDROID_VERSION_CODE="$(( ($(date +%s) - $(date -d 2026-01-01T00:00:00Z +%s)) / 60 ))" \
        /build/tools/local/build_android.sh apk \
     && mkdir -p /out && cp "$ANDROID_WORK/apk/app/build/outputs/apk/debug/app-debug.apk" /out/s4ndmod26.apk
 
@@ -630,6 +631,8 @@ COPY --from=status-api-builder /out/status-api /usr/local/bin/status-api
 COPY --from=status-api-builder /out/accountsctl /usr/local/bin/accountsctl
 RUN chmod +x /entrypoint.sh /usr/local/bin/status-api /usr/local/bin/accountsctl
 COPY --from=client / /usr/share/nginx/html/
+# the official retail pak table, the one copy shared with the launcher (go:embed) and the Android app (asset)
+COPY launcher/retail_paks.json /usr/share/nginx/html/play/retail_paks.json
 # the Android app (phones and the Quest 3), built from this commit, so a preview of a PR has its own
 COPY --from=game-android-apk /out/s4ndmod26.apk /usr/share/nginx/html/downloads/s4ndmod26.apk
 # The launcher (and its signatures, which exist only for signed main-branch builds) belongs to the website, not the

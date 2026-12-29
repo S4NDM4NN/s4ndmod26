@@ -736,6 +736,7 @@ but that's a C++ construct ..
 int FS_FOpenFileRead_Filtered( const char *qpath, fileHandle_t *file, qboolean uniqueFILE, int filter_flag );
 
 int     FS_FileIsInPAK( const char *filename, int *pChecksum );
+qboolean FS_HaveRetail( void );
 // returns 1 if a file is in the PAK file, otherwise -1
 
 int     FS_Delete( char *filename );    // only works inside the 'save' directory (for deleting savegames/images)

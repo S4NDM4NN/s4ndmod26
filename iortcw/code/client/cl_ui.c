@@ -1164,6 +1164,9 @@ CL_InitUI
 void CL_InitUI( void ) {
 	int v;
 
+	// which edition of the base game is installed, for the main menu (the pack list changes with every FS restart)
+	Cvar_Set( "ui_edition", FS_HaveRetail() ? "Game files: Retail" : "Game files: Demo" );
+
 	// load the dll or bytecode
 	uivm = VM_Create( "ui", CL_UISystemCalls, Cvar_VariableValue("vm_ui") );
 	if ( !uivm ) {

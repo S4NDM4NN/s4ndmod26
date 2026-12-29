@@ -213,13 +213,15 @@ jobs:
       # when the game was not rebuilt (nothing new to ship) or the secrets are not set.
       - name: Build and upload the Android bundle to Google Play (internal testing)
         if: gitea.event_name == 'push' && env.BUILD_GAME == '1'
+        # All three secrets are base64 of the file, on ONE line: the runner masks a secret in the log only when it is a
+        # single line, and it prints the env of every step (a multi-line secret here was printed in full).
         env:
-          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          PLAY_SERVICE_ACCOUNT_JSON_B64: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON_B64 }}
           ANDROID_UPLOAD_KEYSTORE_B64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_B64 }}
-          ANDROID_UPLOAD_KEY_ENV: ${{ secrets.ANDROID_UPLOAD_KEY_ENV }}
+          ANDROID_UPLOAD_KEY_ENV_B64: ${{ secrets.ANDROID_UPLOAD_KEY_ENV_B64 }}
         run: |
           set -eu
-          if [ -z "$PLAY_SERVICE_ACCOUNT_JSON" ] || [ -z "$ANDROID_UPLOAD_KEYSTORE_B64" ] || [ -z "$ANDROID_UPLOAD_KEY_ENV" ]; then
+          if [ -z "$PLAY_SERVICE_ACCOUNT_JSON_B64" ] || [ -z "$ANDROID_UPLOAD_KEYSTORE_B64" ] || [ -z "$ANDROID_UPLOAD_KEY_ENV_B64" ]; then
             echo "Play secrets are not set; skipping the Play upload"
             exit 0
           fi
@@ -227,8 +229,14 @@ jobs:
           D="$RUNNER_TEMP/play"; rm -rf "$D"; mkdir -p "$D/out"
           trap 'rm -rf "$D"' EXIT
           printf '%s' "$ANDROID_UPLOAD_KEYSTORE_B64" | tr -d '\r\n ' | base64 -d > "$D/upload.jks"
-          printf '%s\n' "$ANDROID_UPLOAD_KEY_ENV" > "$D/upload.env"
-          printf '%s' "$PLAY_SERVICE_ACCOUNT_JSON" > "$D/service-account.json"
+          printf '%s' "$ANDROID_UPLOAD_KEY_ENV_B64" | tr -d '\r\n ' | base64 -d > "$D/upload.env"
+          printf '%s' "$PLAY_SERVICE_ACCOUNT_JSON_B64" | tr -d '\r\n ' | base64 -d > "$D/service-account.json"
+          # belt and braces: mask the decoded values too, should anything echo them
+          while IFS='=' read -r k v; do
+            v="${v%$'\r'}"
+            case "$k" in S4ND_KEYSTORE_PASSWORD|S4ND_KEY_PASSWORD) [ -n "$v" ] && echo "::add-mask::$v" ;; esac
+          done < "$D/upload.env"
+          jq -r '.private_key, .private_key_id' "$D/service-account.json" | while IFS= read -r line; do [ -n "$line" ] && echo "::add-mask::$line"; done
           docker build --target android-aab-out --output "type=local,dest=$D/out" \
             --build-arg VERSION="$GAME_VERSION" --build-arg CACHE_BUST="${{ github.sha }}" \
             --secret id=play_keystore,src="$D/upload.jks" --secret id=play_keyenv,src="$D/upload.env" .

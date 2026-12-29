@@ -1561,6 +1561,41 @@ int FS_FindVM(void **startSearch, char *found, int foundlen, const char *name, q
 	Q_strncpyz(dllName, Sys_GetDLLName(name), sizeof(dllName));
 
 	lastSearch = *startSearch;
+
+#ifdef __ANDROID__
+	// The modules are the ones inside the APK and nothing else: Android will not run code from the app's storage and
+	// the store will not take an app that runs downloaded code.  So never look for a module in a directory or a pk3
+	// (there is no bytecode build for Android, so vm_cgame / vm_ui do not matter here).
+	{
+		const char *apk;
+
+		if(lastSearch)
+			return -1;	// the one in the APK did not load; there is no other
+
+		apk = Sys_AndroidModulePath(dllName);
+		if(!apk[0] || !FS_FileInPathExists(apk))
+			return -1;
+
+		if(!unpure && Q_stricmp(name, "qagame"))
+		{
+			// a pure server compares the pk3 each side loaded its cgame and ui from, so mark the one that has them as
+			// referenced.  Only really opening a file in a pk3 does that (asking whether it is there does not).
+			fileHandle_t h;
+
+			for(search = fs_searchpaths; search; search = search->next)
+				if(search->pack && FS_FOpenFileReadDir(dllName, search, &h, qfalse, unpure) > 0)
+				{
+					FS_FCloseFile(h);
+					break;
+				}
+		}
+
+		Q_strncpyz(found, apk, foundlen);
+		*startSearch = fs_searchpaths;
+		return VMI_NATIVE;
+	}
+#endif
+
 	if(*startSearch == NULL)
 		search = fs_searchpaths;
 	else

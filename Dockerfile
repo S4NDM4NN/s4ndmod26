@@ -95,7 +95,8 @@ COPY tools/ci/build-android-modules.sh /build/tools/ci/build-android-modules.sh
 RUN printf '#pragma once\n#define MOD_BUILD_VERSION "S4NDMoD %s"\n' "${VERSION}" > mod/src/game/g_version.h \
     && /build/tools/local/build_android.sh modules \
     && /build/tools/local/build_android.sh client \
-    && /build/tools/local/build_android.sh apk \
+    && ANDROID_VERSION_NAME="${VERSION}" ANDROID_VERSION_CODE="$(( ($(date +%s) - $(date -d 2026-01-01 +%s)) / 60 ))" \
+       /build/tools/local/build_android.sh apk \
     && mkdir -p /out && cp "$ANDROID_WORK/apk/app/build/outputs/apk/debug/app-debug.apk" /out/s4ndmod26.apk
 
 # ── Windows 64-bit (iortcw Windows) ───────────────────────────────────────────

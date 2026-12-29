@@ -56,7 +56,10 @@ case "${1:-modules}" in
   for m in cgame ui qagame; do cp $S/eb/release-linux-arm64/main/$m.mp.arm64.so $J/lib$m.mp.arm64.so; done
   printf 'sdk.dir=%s\n' "${ANDROID_SDK_ROOT:-$HOME/.local/share/android/sdk}" > $A/local.properties
   export JAVA_HOME="${JAVA_HOME:-$(ls -d $HOME/.local/share/android/jdk-17*)}" PATH="$JAVA_HOME/bin:$PATH"
-  (cd $A && ./gradlew --no-daemon assembleDebug > $S/apk.log 2>&1) || { tail -30 $S/apk.log; exit 1; }
-  ls -la $A/app/build/outputs/apk/debug/*.apk ;;
+  # ANDROID_VERSION_CODE / ANDROID_VERSION_NAME: stamped into the manifest (CI sets them).
+  # ANDROID_BUILD=release: the non-debuggable store build, signed when S4ND_KEYSTORE* are set.
+  VARIANT=Debug; [ "${ANDROID_BUILD:-debug}" = release ] && VARIANT=Release
+  (cd $A && ./gradlew --no-daemon assemble$VARIANT ${ANDROID_VERSION_CODE:+-PversionCode=$ANDROID_VERSION_CODE} ${ANDROID_VERSION_NAME:+-PversionName=$ANDROID_VERSION_NAME} > $S/apk.log 2>&1) || { tail -30 $S/apk.log; exit 1; }
+  ls -la $A/app/build/outputs/apk/$(echo $VARIANT | tr A-Z a-z)/*.apk ;;
 esac
 find $S/eb -name "*.so"

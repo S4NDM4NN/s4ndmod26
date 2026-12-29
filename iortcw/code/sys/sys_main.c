@@ -95,6 +95,18 @@ static char androidExternal[MAX_OSPATH];
 
 const char *Sys_AndroidInternalPath( void ) { return androidInternal; }
 
+// The game modules (cgame, ui, qagame) are the libraries inside the APK, loaded from the app's library folder and
+// from nowhere else: Android 10 and later will not run code from the app's writable storage, and the store will not
+// take an app that runs code it downloaded.
+static char androidLibDir[MAX_OSPATH];
+const char *Sys_AndroidModulePath( const char *dllName )
+{
+	static char path[MAX_OSPATH];
+	if ( !androidLibDir[0] ) return "";
+	Com_sprintf( path, sizeof( path ), "%s/lib%s", androidLibDir, dllName );
+	return path;
+}
+
 #include "sys_android_account.c"
 
 /*
@@ -127,24 +139,14 @@ static void Sys_AndroidSetup( void )
 	Q_strncpyz( dir, info.dli_fname, sizeof( dir ) );
 	if ( ( p = strrchr( dir, '/' ) ) ) dir[p - dir] = 0;
 
-	// the modules go in main/ as well as s4ndmod26/: the game starts in the base game directory (no fs_game), so its
-	// menu needs our ui there, and joining an s4ndmod26 server switches to that directory
+	Q_strncpyz( androidLibDir, dir, sizeof( androidLibDir ) );
+
+	// earlier versions copied the modules into app storage; they are not used now, so do not leave them around
 	for ( d = 0; d < 2; d++ ) {
 		static const char *gamedirs[] = { "main", "s4ndmod26" };
-		Com_sprintf( dst, sizeof( dst ), "%s/%s", androidInternal, gamedirs[d] );
-		mkdir( dst, 0700 );
 		for ( i = 0; i < 3; i++ ) {
-			FILE *in, *out;
-			char buf[65536];
-			size_t n;
-			Com_sprintf( src, sizeof( src ), "%s/lib%s", dir, mods[i] );
 			Com_sprintf( dst, sizeof( dst ), "%s/%s/%s", androidInternal, gamedirs[d], mods[i] );
-			if ( !( in = fopen( src, "rb" ) ) ) continue;
-			if ( ( out = fopen( dst, "wb" ) ) ) {
-				while ( ( n = fread( buf, 1, sizeof( buf ), in ) ) > 0 ) fwrite( buf, 1, n, out );
-				fclose( out );
-			}
-			fclose( in );
+			unlink( dst );
 		}
 	}
 }

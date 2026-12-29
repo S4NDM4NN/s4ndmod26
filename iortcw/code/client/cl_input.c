@@ -1714,7 +1714,7 @@ static void CL_XRDebug( const usercmd_t *cmd ) {
 		for ( i = 0; i < (int)( sizeof( cl.snap.ps.ammo ) / sizeof( cl.snap.ps.ammo[0] ) ); i++ ) {
 			spare += cl.snap.ps.ammo[i];
 		}
-		Com_Printf( "[xr] fire atk=%d trig=%d wp=%d wstate=%d wdelay=%d wtime=%d wb=%d clip=%d spare=%d msec=%d t=%d\n", atk, XR_PadAxis( 5 ),
+		Com_Printf( "[xr] fire pitch=%.1f yaw=%.1f kick=%.2f atk=%d trig=%d wp=%d wstate=%d wdelay=%d wtime=%d wb=%d clip=%d spare=%d msec=%d t=%d\n", cl.viewangles[PITCH], cl.viewangles[YAW], cl_recoilPitch->value, atk, XR_PadAxis( 5 ),
 					cl.snap.ps.weapon, cl.snap.ps.weaponstate, cl.snap.ps.weaponDelay, cl.snap.ps.weaponTime, cmd->wbuttons,
 					clips, spare, cls.frametime, now );
 		lastLog = now;
@@ -1824,6 +1824,13 @@ usercmd_t CL_CreateCmd( void ) {
 
 	// RF, set the kickAngles so aiming is effected
 	recoilAdd = cl_recoilPitch->value;
+#ifdef __ANDROID__
+	// VR: the aim is the controller's, read afresh every frame, so a kick added here would move the bullets and not the
+	// gun: every shot would go a little high.  The weapon kicks in the hand's own view instead.
+	if ( XR_Active() && cl.snap.valid && !CL_XRFlat() ) {
+		recoilAdd = 0;
+	}
+#endif
 	if ( fabs( cl.viewangles[PITCH] + recoilAdd ) < 40 ) {
 		cl.viewangles[PITCH] += recoilAdd;
 	}

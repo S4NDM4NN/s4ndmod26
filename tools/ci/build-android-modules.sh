@@ -27,7 +27,7 @@ mod_build() { # name, defines+includes, sources...
 		objs="$objs $o"
 	done
 	wait
-	$CC++ -shared -o "$OUT/$name.mp.arm64.so" $objs -llog -ldl -lm
+	$CC++ -shared -Wl,-z,max-page-size=16384 -o "$OUT/$name.mp.arm64.so" $objs -llog -ldl -lm
 }
 
 # cgame and ui follow mod/src/*/Jamfile (the mod's own q_shared.c etc.)

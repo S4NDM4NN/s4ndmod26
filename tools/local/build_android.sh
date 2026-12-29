@@ -24,7 +24,8 @@ for f in adler32 compress crc32 deflate trees zutil uncompr inflate inffast inft
 for h in $W/third_party/zlib/*.h; do cmp -s $h code/game/$(basename $h) || cp $h code/game/; done
 COMMON="S4ND_ANDROID=1 PLATFORM=linux ARCH=arm64 CC=$CC BUILD_STANDALONE=1 USE_INTERNAL_LIBS=0 BUILD_DIR=$S/eb"
 case "${1:-modules}" in
- modules) make -j16 $COMMON BUILD_CLIENT=0 BUILD_SERVER=0 BUILD_GAME_SO=1 BUILD_GAME_QVM=0 release > $S/modules.log 2>&1 || { grep -E "error|\*\*\*" $S/modules.log | head -30; exit 1; }
+ modules) # 16 KB page size: Play requires every native library of an app that targets Android 15+ to be built for it
+  make -j16 $COMMON "SHLIBLDFLAGS=-shared \$(LDFLAGS) -Wl,-z,max-page-size=16384" BUILD_CLIENT=0 BUILD_SERVER=0 BUILD_GAME_SO=1 BUILD_GAME_QVM=0 release > $S/modules.log 2>&1 || { grep -E "error|\*\*\*" $S/modules.log | head -30; exit 1; }
   # cgame and ui: the same script CI uses for the mod pk3
   OUT=$S/eb/release-linux-arm64/main; mkdir -p $OUT
   ANDROID_NDK_HOME=$NDK ANDROID_API=$API $R/tools/ci/build-android-modules.sh $R $OUT $S/modobj
@@ -39,7 +40,7 @@ case "${1:-modules}" in
     SDL_CFLAGS="-I$S/src/SDL2-2.30.9/include -I$S/gl4es-opt/include -I$S/src/OpenXR-SDK/include" SDL_LIBS="-L$S/sdl-build -lSDL2" release > $S/client.log 2>&1 || true
   grep -E "error:" $S/client.log | grep -v "undefined symbol: main" | head -30
   B=$S/eb/release-linux-arm64
-  $CC++ -shared -o $S/libmain.so $(find $B/client $B/renderer $B/splines -name "*.o") $S/gl4es-opt/lib/libGL.a -L$S/sdl-build -lSDL2 -L$S/xr-build/src/loader -lopenxr_loader -llog -landroid -ldl -lm -lz -lGLESv2 -lEGL -Wl,--no-undefined
+  $CC++ -shared -o $S/libmain.so $(find $B/client $B/renderer $B/splines -name "*.o") $S/gl4es-opt/lib/libGL.a -L$S/sdl-build -lSDL2 -L$S/xr-build/src/loader -lopenxr_loader -llog -landroid -ldl -lm -lz -lGLESv2 -lEGL -Wl,--no-undefined -Wl,-z,max-page-size=16384
   echo $S/libmain.so ;;
 
  apk)
@@ -49,6 +50,7 @@ case "${1:-modules}" in
   cp -r $S/src/SDL2-2.30.9/android-project/app/src/main/res/mipmap* $A/app/src/main/res/
   cp -r $R/android/app/src/main/res/mipmap* $A/app/src/main/res/      # the S4NDMoD icon replaces SDL's default
   cp -r $S/src/SDL2-2.30.9/android-project/gradle $S/src/SDL2-2.30.9/android-project/gradlew $A/
+  sed -i "s#gradle-8.1.1-bin.zip#gradle-8.11.1-bin.zip#" $A/gradle/wrapper/gradle-wrapper.properties   # the Android Gradle plugin we use needs it
   J=$A/app/jniLibs/arm64-v8a; mkdir -p $J
   cp $S/libmain.so $S/sdl-build/libSDL2.so $J/
   cp $S/xr-build/src/loader/libopenxr_loader.so $J/
@@ -60,8 +62,10 @@ case "${1:-modules}" in
   export JAVA_HOME="${JAVA_HOME:-$(ls -d $HOME/.local/share/android/jdk-17*)}" PATH="$JAVA_HOME/bin:$PATH"
   # ANDROID_VERSION_CODE / ANDROID_VERSION_NAME: stamped into the manifest (CI sets them).
   # ANDROID_BUILD=release: the non-debuggable store build, signed when S4ND_KEYSTORE* are set.
+  # ANDROID_BUNDLE=1 (with ANDROID_BUILD=release): the .aab Play wants, in place of the APK.
   VARIANT=Debug; [ "${ANDROID_BUILD:-debug}" = release ] && VARIANT=Release
-  (cd $A && ./gradlew --no-daemon assemble$VARIANT ${ANDROID_VERSION_CODE:+-PversionCode=$ANDROID_VERSION_CODE} ${ANDROID_VERSION_NAME:+-PversionName=$ANDROID_VERSION_NAME} > $S/apk.log 2>&1) || { tail -30 $S/apk.log; exit 1; }
-  ls -la $A/app/build/outputs/apk/$(echo $VARIANT | tr A-Z a-z)/*.apk ;;
+  TASK=assemble$VARIANT; [ -n "${ANDROID_BUNDLE:-}" ] && TASK=bundle$VARIANT
+  (cd $A && ./gradlew --no-daemon $TASK ${ANDROID_VERSION_CODE:+-PversionCode=$ANDROID_VERSION_CODE} ${ANDROID_VERSION_NAME:+-PversionName=$ANDROID_VERSION_NAME} > $S/apk.log 2>&1) || { tail -30 $S/apk.log; exit 1; }
+  if [ -n "${ANDROID_BUNDLE:-}" ]; then ls -la $A/app/build/outputs/bundle/$(echo $VARIANT | tr A-Z a-z)/*.aab; else ls -la $A/app/build/outputs/apk/$(echo $VARIANT | tr A-Z a-z)/*.apk; fi ;;
 esac
 find $S/eb -name "*.so"

@@ -841,6 +841,7 @@ void SV_Init( void ) {
 	Cvar_Get( "dmflags", "0", /*CVAR_SERVERINFO*/ 0 );
 	Cvar_Get( "fraglimit", "0", /*CVAR_SERVERINFO*/ 0 );
 	Cvar_Get( "timelimit", "0", CVAR_SERVERINFO );
+	Cvar_Get( "sv_minClientBuild", "0", CVAR_SERVERINFO | CVAR_ARCHIVE );   // the Android app build (versionCode) a client must have to join; 0 = any
 	// DHM - Nerve :: default to GT_WOLF
 	sv_gametype = Cvar_Get( "g_gametype", "5", CVAR_SERVERINFO | CVAR_LATCH );
 

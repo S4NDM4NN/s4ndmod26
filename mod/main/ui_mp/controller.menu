@@ -144,6 +144,34 @@ menuDef {
 	}
 
 	itemDef {
+		name back
+		type ITEM_TYPE_BUTTON
+		text "Back"
+		rect 99 115 256 14
+		textalign ITEM_ALIGN_RIGHT
+		textalignx 128
+		textaligny 10
+		textfont UI_FONT_NORMAL
+		textscale .25
+		style WINDOW_STYLE_FILLED
+		backcolor .3 0.5 0.2 .25
+		forecolor 1 .75 0 1
+		visible 1
+		action { play "sound/misc/kcaction.wav" ; close controller_menu ; open control_menu }
+	}
+
+	// covers the Options screen's own BACK button (bottom left) while this popup is open: the popup takes every tap, so that
+	// button would look usable and do nothing.  (Rect is relative to this menu: the button is at 30,450 on the 640x480 screen.)
+	itemDef {
+		name backcover
+		style WINDOW_STYLE_FILLED
+		rect -70 322 48 22
+		backcolor 0 0 0 1
+		visible 1
+		decoration
+	}
+
+	itemDef {
 		name fadebox
 		style WINDOW_STYLE_FILLED
 		background "ui_mp/assets/fadebox.tga"

@@ -659,6 +659,20 @@ void CL_ParseGamestate( msg_t *msg ) {
 	// parse useful values out of CS_SERVERINFO
 	CL_ParseServerInfo();
 
+	// A server can require a minimum app build (the Android app's versionCode, cl_buildCode; other clients leave it 0 and are
+	// not held to it).  The native code is in the app, so the only fix is the store: say so rather than fail later.
+	{
+		int need = atoi( Info_ValueForKey( cl.gameState.stringData + cl.gameState.stringOffsets[CS_SERVERINFO], "sv_minClientBuild" ) );
+		int have = Cvar_VariableIntegerValue( "cl_buildCode" );
+
+		if ( need > 0 && have > 0 && have < need ) {
+#ifdef __ANDROID__
+			Sys_AndroidUpdatePrompt( need );
+#endif
+			Com_Error( ERR_DROP, "This server needs a newer version of the app (build %d or later, you have %d). Update it from the store.", need, have );
+		}
+	}
+
 	// parse serverId and other cvars
 	CL_SystemInfoChanged();
 

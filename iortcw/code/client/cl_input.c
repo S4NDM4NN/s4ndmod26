@@ -29,6 +29,9 @@ If you have questions concerning this license or the applicable additional terms
 // cl.input.c  -- builds an intended movement command to send to the server
 
 #include "client.h"
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
 #ifdef __ANDROID__
 #include "../sdl/sdl_xr.h"
 #endif
@@ -2453,6 +2456,27 @@ void CL_SendCmd( void ) {
 	CL_WritePacket();
 }
 
+#ifndef __ANDROID__
+/*
+============
+CL_TouchSettings_f
+
+`touchsettings`.  The Android app's version is in cl_touch.c.  The browser's panel is in the page (wasm/shell.html); elsewhere
+there is none.
+============
+*/
+void CL_TouchSettings_f( void ) {
+#ifdef __EMSCRIPTEN__
+	if ( clc.state == CA_ACTIVE && uivm && ( Key_GetCatcher() & KEYCATCH_UI ) ) {
+		VM_Call( uivm, UI_SET_ACTIVE_MENU, UIMENU_NONE );      // the panel and the controls are what is wanted on screen
+	}
+	EM_ASM( if ( Module.openTouchSettings ) Module.openTouchSettings(); );
+#else
+	Com_Printf( "The touch settings panel is only in the Android and browser clients.\n" );
+#endif
+}
+#endif
+
 /*
 ============
 CL_InitInput
@@ -2460,6 +2484,8 @@ CL_InitInput
 */
 void CL_InitInput( void ) {
 	Cmd_AddCommand( "centerview",IN_CenterView );
+	Cmd_AddCommand( "touchsettings", CL_TouchSettings_f );
+	Cvar_Get( "cl_touchPanelOpen", "0", CVAR_ROM );
 
 	Cmd_AddCommand( "+moveup",IN_UpDown );
 	Cmd_AddCommand( "-moveup",IN_UpUp );
@@ -2574,10 +2600,20 @@ void CL_InitInput( void ) {
 	cl_controllerAimAssistMinAngle  = Cvar_Get( "cl_controllerAimAssistMinAngle",  "3",    CVAR_ARCHIVE );
 	cl_controllerAimAssistDebug     = Cvar_Get( "cl_controllerAimAssistDebug",     "0",    CVAR_CHEAT );
 	// touch swipe look (browser client): degrees per CSS pixel, and the up/down share of it
+	Cvar_Get( "cl_buildCode", "0", CVAR_INIT );      // the Android app's versionCode, set by the app on the command line (S4ndActivity)
 	cl_touchLookSens  = Cvar_Get( "cl_touchLookSens",  "0.2", CVAR_ARCHIVE );
 	cl_touchLookPitch = Cvar_Get( "cl_touchLookPitch", "0.7", CVAR_ARCHIVE );
 	// extra turn for a fast swipe: up to (1 + this) times cl_touchLookSens per pixel (from 600 px/s, full at 1800)
 	cl_touchLookAccel = Cvar_Get( "cl_touchLookAccel", "1.5", CVAR_ARCHIVE );
+	// size and opacity of the on-screen buttons and stick (1 = the default size / fully opaque).  Set from the Touch
+	// Controls menu; the Android controls (cl_touch.c) and the browser's (wasm/shell.html) both read them.
+	Cvar_Get( "cl_touchAlpha", "1", CVAR_ARCHIVE );
+	// where the button groups sit and how big each is ("dx dy size" for the right-thumb, left-thumb and top-row groups; cl_touch.c)
+	Cvar_Get( "cl_touchLayout", "0 0 1 0 0 1 0 0 1", CVAR_ARCHIVE );
+	// single buttons the player moved, resized or took out of their group ("id:group,x,y,size" each; only the changed ones; cl_touch.c)
+	Cvar_Get( "cl_touchButtons", "", CVAR_ARCHIVE );
+	// the player's own button groups ("g:ax,ay,dx,dy,size" each; cl_touch.c)
+	Cvar_Get( "cl_touchGroups", "", CVAR_ARCHIVE );
 
 	// on-screen readout of raw SDL joystick/gamecontroller state vs. the
 	// engine's own K_PAD0_* key state - see SCR_DrawGamepadDebugOverlay.

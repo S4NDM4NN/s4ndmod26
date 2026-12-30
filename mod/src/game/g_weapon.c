@@ -2112,7 +2112,10 @@ void CalcMuzzlePoints( gentity_t *ent, int weapon ) {
 	VectorCopy( ent->client->ps.viewangles, viewang );
 
 	if ( !( ent->r.svFlags & SVF_CASTAI ) && !( ent->r.svFlags & SVF_BOT ) ) {    // non ai's take into account scoped weapon 'sway' (just another way aimspread is visualized/utilized)
-		if ( weapon == WP_SNIPERRIFLE || weapon == WP_SNOOPERSCOPE ) {
+		// (not for a VR player: they hold the rifle in 3D, which sways on its own, and the picture they aim by shows no
+		// stock sway, so adding it here made every shot miss what was in the cross)
+		if ( ( weapon == WP_SNIPERRIFLE || weapon == WP_SNOOPERSCOPE ) &&
+			 !( g_vrMuzzle.integer && ent->client->vrMuzzleTime && level.time - ent->client->vrMuzzleTime <= 1000 ) ) {
 			float spreadfrac = ent->client->currentAimSpreadScale;
 
 			// rotate 'forward' vector by the sway

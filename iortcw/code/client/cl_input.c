@@ -29,6 +29,9 @@ If you have questions concerning this license or the applicable additional terms
 // cl.input.c  -- builds an intended movement command to send to the server
 
 #include "client.h"
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
 #ifdef __ANDROID__
 #include "../sdl/sdl_xr.h"
 #endif
@@ -2452,6 +2455,27 @@ void CL_SendCmd( void ) {
 
 	CL_WritePacket();
 }
+
+#ifndef __ANDROID__
+/*
+============
+CL_TouchSettings_f
+
+`touchsettings`.  The Android app's version is in cl_touch.c.  The browser's panel is in the page (wasm/shell.html); elsewhere
+there is none.
+============
+*/
+void CL_TouchSettings_f( void ) {
+#ifdef __EMSCRIPTEN__
+	if ( clc.state == CA_ACTIVE && uivm && ( Key_GetCatcher() & KEYCATCH_UI ) ) {
+		VM_Call( uivm, UI_SET_ACTIVE_MENU, UIMENU_NONE );      // the panel and the controls are what is wanted on screen
+	}
+	EM_ASM( if ( Module.openTouchSettings ) Module.openTouchSettings(); );
+#else
+	Com_Printf( "The touch settings panel is only in the Android and browser clients.\n" );
+#endif
+}
+#endif
 
 /*
 ============

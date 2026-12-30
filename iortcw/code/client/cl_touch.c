@@ -1725,17 +1725,6 @@ void CL_TouchEvent( int type, int id, float x, float y ) { }
 void CL_TouchDraw( void ) { }
 qboolean CL_TouchPanelOpen( void ) { return qfalse; }
 void CL_TouchPanelClose( void ) { }
-#ifndef __EMSCRIPTEN__
-void CL_TouchSettings_f( void ) { Com_Printf( "The touch settings panel is only in the Android and browser clients.\n" ); }
-#else
-#include <emscripten.h>
-// the browser's panel is in the page (wasm/shell.html)
-void CL_TouchSettings_f( void ) {
-	if ( clc.state == CA_ACTIVE && uivm && ( Key_GetCatcher() & KEYCATCH_UI ) ) {
-		VM_Call( uivm, UI_SET_ACTIVE_MENU, UIMENU_NONE );      // the panel and the controls are what is wanted on screen
-	}
-	EM_ASM( if ( Module.openTouchSettings ) Module.openTouchSettings(); );
-}
-#endif
+// (the `touchsettings` command outside the Android app is in cl_input.c: this file is only built for Android)
 
 #endif

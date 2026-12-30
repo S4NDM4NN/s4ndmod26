@@ -112,6 +112,10 @@ void R_AddPolygonSurfaces( void ) {
 
 	for ( i = 0, poly = tr.refdef.polys; i < tr.refdef.numPolys ; i++, poly++ ) {
 		sh = R_GetShaderByHandle( poly->hShader );
+		// the VR scope's picture shows the world: not the scope, the hands and the other parts the game draws for VR
+		if ( ( tr.refdef.rdflags & RDF_SCOPEVIEW ) && sh->name[0] == '*' ) {
+			continue;
+		}
 		R_AddDrawSurf( ( void * )poly, sh, poly->fogIndex, qfalse );
 	}
 }

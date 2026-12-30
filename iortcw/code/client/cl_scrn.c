@@ -1291,6 +1291,136 @@ SCR_DrawScreenField
 This will be called twice if rendering in stereo mode
 ==================
 */
+
+/*
+=============================================================================
+
+VR on-screen keyboard
+
+The Quest has no system keyboard for a game that owns the whole headset, so while a text field (or the chat line) wants
+typing, the keyboard is drawn over the menu and the right controller's laser (the menu pointer) presses its keys with the
+trigger.  A key sends the same events a real keyboard would (SE_CHAR for a letter, SE_KEY for backspace and enter), so
+the field needs no special code.  The keyboard is in the menu's 640x480 units, at the bottom; the key marked with the arrows
+moves it to the top when the field being edited is under it.
+=============================================================================
+*/
+int cl_vrKeyboard;				// set by the input code: 1 while something wants typing and the headset is in use
+
+#define VRK_KEYS 64
+typedef struct {
+	float x, y, w, h;
+	int code;					// a character, or one of the VRK_ values
+	char label[8];
+} vrkKey_t;
+
+enum { VRK_SHIFT = 1, VRK_BACK, VRK_ENTER, VRK_SPACE, VRK_MOVE };
+
+static qboolean vrkShift, vrkTop;
+
+static int VRK_Layout( vrkKey_t *k ) {
+	static const char *rows[4] = { "1234567890", "qwertyuiop", "asdfghjkl-", "zxcvbnm._@" };
+	const float kw = 46.0f, kh = 26.0f, gap = 3.0f;
+	float y0 = vrkTop ? 12.0f : 480.0f - 12.0f - 5 * ( kh + gap );
+	int n = 0, r, i;
+
+	for ( r = 0; r < 4; r++ ) {
+		float x0 = ( 640.0f - 10 * ( kw + gap ) ) / 2;
+
+		for ( i = 0; rows[r][i]; i++ ) {
+			char c = rows[r][i];
+
+			k[n].x = x0 + i * ( kw + gap );
+			k[n].y = y0 + r * ( kh + gap );
+			k[n].w = kw;
+			k[n].h = kh;
+			k[n].code = ( vrkShift && c >= 'a' && c <= 'z' ) ? c - 32 : c;
+			k[n].label[0] = (char)k[n].code;
+			k[n].label[1] = 0;
+			n++;
+		}
+	}
+	{
+		// the bottom row: shift, move, space, backspace, enter
+		static const struct { int code; float w; const char *label; } sp[5] = {
+			{ VRK_SHIFT, 74, "Shift" }, { VRK_MOVE, 46, "^v" }, { VRK_SPACE, 168, "Space" }, { VRK_BACK, 74, "Del" }, { VRK_ENTER, 74, "OK" }
+		};
+		float tot = 0, x;
+
+		for ( i = 0; i < 5; i++ ) {
+			tot += sp[i].w + gap;
+		}
+		x = ( 640.0f - tot + gap ) / 2;
+		for ( i = 0; i < 5; i++ ) {
+			k[n].x = x;
+			k[n].y = y0 + 4 * ( kh + gap );
+			k[n].w = sp[i].w;
+			k[n].h = kh;
+			k[n].code = sp[i].code;
+			Q_strncpyz( k[n].label, sp[i].label, sizeof( k[n].label ) );
+			x += sp[i].w + gap;
+			n++;
+		}
+	}
+	return n;
+}
+
+void CL_VRKeyboardDraw( void ) {
+	vrkKey_t k[VRK_KEYS];
+	vec4_t panel = { 0.0f, 0.0f, 0.0f, 0.88f }, key = { 0.22f, 0.23f, 0.26f, 1.0f }, hot = { 0.95f, 0.62f, 0.12f, 1.0f },
+		   on = { 0.35f, 0.5f, 0.75f, 1.0f }, text = { 1.0f, 1.0f, 1.0f, 1.0f };
+	float px = Cvar_VariableValue( "cl_menuAbsX" ), py = Cvar_VariableValue( "cl_menuAbsY" );
+	int n = VRK_Layout( k ), i;
+
+	SCR_FillRect( k[0].x - 10, k[0].y - 8, 10 * 49.0f + 17, 5 * 29.0f + 13, panel );
+	for ( i = 0; i < n; i++ ) {
+		qboolean over = ( px >= k[i].x && px < k[i].x + k[i].w && py >= k[i].y && py < k[i].y + k[i].h ) ? qtrue : qfalse;
+		int len = (int)strlen( k[i].label ), size = 14;
+
+		SCR_FillRect( k[i].x, k[i].y, k[i].w, k[i].h, over ? hot : ( k[i].code == VRK_SHIFT && vrkShift ? on : key ) );
+		SCR_DrawStringExt( (int)( k[i].x + ( k[i].w - len * size ) / 2 ), (int)( k[i].y + ( k[i].h - size ) / 2 ), size, k[i].label, text, qtrue, qtrue );
+	}
+}
+
+// A press of the trigger at (x, y), in the menu's 640x480 units: returns qtrue if it was on the keyboard (the click is then not
+// for the menu behind it), and sends what the key stands for.
+qboolean CL_VRKeyboardClick( float x, float y ) {
+	vrkKey_t k[VRK_KEYS];
+	int n = VRK_Layout( k ), i;
+
+	if ( x < k[0].x - 10 || x > k[0].x + 10 * 49.0f + 7 || y < k[0].y - 8 || y > k[0].y + 5 * 29.0f + 5 ) {
+		return qfalse;
+	}
+	for ( i = 0; i < n; i++ ) {
+		if ( x >= k[i].x && x < k[i].x + k[i].w && y >= k[i].y && y < k[i].y + k[i].h ) {
+			switch ( k[i].code ) {
+			case VRK_SHIFT:
+				vrkShift = !vrkShift;
+				break;
+			case VRK_MOVE:
+				vrkTop = !vrkTop;
+				break;
+			case VRK_SPACE:
+				Com_QueueEvent( 0, SE_CHAR, ' ', 0, 0, NULL );
+				break;
+			case VRK_BACK:
+				Com_QueueEvent( 0, SE_KEY, K_BACKSPACE, qtrue, 0, NULL );
+				Com_QueueEvent( 0, SE_KEY, K_BACKSPACE, qfalse, 0, NULL );
+				break;
+			case VRK_ENTER:
+				Com_QueueEvent( 0, SE_KEY, K_ENTER, qtrue, 0, NULL );
+				Com_QueueEvent( 0, SE_KEY, K_ENTER, qfalse, 0, NULL );
+				break;
+			default:
+				Com_QueueEvent( 0, SE_CHAR, k[i].code, 0, 0, NULL );
+				vrkShift = qfalse;			// one capital at a time
+				break;
+			}
+			return qtrue;
+		}
+	}
+	return qtrue;		// on the panel between the keys: still the keyboard's
+}
+
 void SCR_DrawScreenField( stereoFrame_t stereoFrame ) {
 	qboolean uiFullscreen;
 #ifdef __EMSCRIPTEN__
@@ -1388,6 +1518,9 @@ void SCR_DrawScreenField( stereoFrame_t stereoFrame ) {
 	// the menu draws next
 	if ( Key_GetCatcher( ) & KEYCATCH_UI && uivm ) {
 		VM_Call( uivm, UI_REFRESH, cls.realtime );
+	}
+	if ( cl_vrKeyboard ) {
+		CL_VRKeyboardDraw();
 	}
 
 #ifdef __ANDROID__

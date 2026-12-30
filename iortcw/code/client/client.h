@@ -659,6 +659,10 @@ qboolean CL_TouchActive( void );                              // on-screen touch
 void CL_TouchEvent( int type, int id, float x, float y );     // 0 down, 1 move, 2 up; screen pixels
 qboolean CL_TouchOverlayHit( float x, float y );              // the Close button drawn over an open in-game menu
 void CL_TouchOverlayPress( void );
+extern int cl_vrKeyboard;
+void CL_VRKeyboardDraw( void );
+qboolean CL_VRKeyboardClick( float x, float y );
+
 void CL_TouchDraw( void );
 void IN_Notebook( void );
 void IN_Help( void );

@@ -57,6 +57,10 @@ public class S4ndActivity extends SDLActivity {
         // extra engine arguments from the launch intent, e.g.  am start -n ... --es args "+connect 10.0.0.5:27960"
         String extra = getIntent() != null ? getIntent().getStringExtra("args") : null;
         if (extra != null) for (String t : extra.trim().split("\\s+")) if (!t.isEmpty()) a.add(t);
+        // Always start in the mod's own folder (its menus are in it), whatever started the app, unless told otherwise.
+        boolean hasGame = false;
+        for (String t : a) if (t.equals("fs_game")) hasGame = true;
+        if (!hasGame) { a.add("+set"); a.add("fs_game"); a.add("s4ndmod26"); }
         return a.toArray(new String[0]);
     }
 }

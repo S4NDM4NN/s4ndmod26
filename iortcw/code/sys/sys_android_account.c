@@ -108,6 +108,31 @@ void Sys_AndroidAccountStart( void ) {
 
 /*
 =================
+Sys_AndroidUpdatePrompt
+
+A server needs a newer build than this app: the app says so and offers the store page (S4ndUpdate.showServerPrompt).
+=================
+*/
+void Sys_AndroidUpdatePrompt( int needed ) {
+	JNIEnv *env = (JNIEnv *)SDL_AndroidGetJNIEnv();
+	jobject activity = (jobject)SDL_AndroidGetActivity();
+	jclass cls;
+	jmethodID m;
+
+	if ( !env || !activity ) {
+		return;
+	}
+	cls = ( *env )->GetObjectClass( env, activity );
+	m = ( *env )->GetMethodID( env, cls, "showUpdatePrompt", "(I)V" );
+	if ( m ) {
+		( *env )->CallVoidMethod( env, activity, m, (jint)needed );
+	}
+	( *env )->DeleteLocalRef( env, cls );
+	( *env )->DeleteLocalRef( env, activity );
+}
+
+/*
+=================
 Sys_AndroidImportRetail
 
 The main menu's UPGRADE button: the app opens its folder picker to import the player's retail files, then restarts the game.

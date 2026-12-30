@@ -1294,6 +1294,7 @@ void Sys_StartProcess( char *cmdline, qboolean doexit );            // NERVE - S
 void Sys_OpenURL( const char *url, qboolean doexit );                       // NERVE - SMF
 void Sys_OpenWebPage( const char *url );
 #ifdef __ANDROID__
+void Sys_AndroidUpdatePrompt( int needed );                                // a server needs a newer app build: offer the store page (sys_android_account.c)
 void Sys_AndroidAccountStart( void );                                       // sign in to s4ndmod.com (sys_android_account.c)
 void Sys_AndroidAccountFrame( void );
 void Sys_AndroidImportRetail( void );                                    // open the retail-files import in the app (sys_android_account.c)

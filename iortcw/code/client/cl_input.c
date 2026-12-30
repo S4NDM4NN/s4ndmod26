@@ -2576,6 +2576,7 @@ void CL_InitInput( void ) {
 	cl_controllerAimAssistMinAngle  = Cvar_Get( "cl_controllerAimAssistMinAngle",  "3",    CVAR_ARCHIVE );
 	cl_controllerAimAssistDebug     = Cvar_Get( "cl_controllerAimAssistDebug",     "0",    CVAR_CHEAT );
 	// touch swipe look (browser client): degrees per CSS pixel, and the up/down share of it
+	Cvar_Get( "cl_buildCode", "0", CVAR_INIT );      // the Android app's versionCode, set by the app on the command line (S4ndActivity)
 	cl_touchLookSens  = Cvar_Get( "cl_touchLookSens",  "0.2", CVAR_ARCHIVE );
 	cl_touchLookPitch = Cvar_Get( "cl_touchLookPitch", "0.7", CVAR_ARCHIVE );
 	// extra turn for a fast swipe: up to (1 + this) times cl_touchLookSens per pixel (from 600 px/s, full at 1800)

@@ -11,6 +11,17 @@ public class S4ndActivity extends SDLActivity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        S4ndUpdate.check(this);       // a too-old build is held at a screen that goes to the store (S4ndUpdate)
+    }
+
+    // The engine's gamestate check calls this when the server needs a newer build (cl_parse.c).
+    public void showUpdatePrompt(int needed) {
+        S4ndUpdate.showServerPrompt(this, needed);
+    }
+
+    @Override
     protected String[] getLibraries() {
         return new String[] { "c++_shared", "openxr_loader", "SDL2", "main" };
     }
@@ -61,6 +72,7 @@ public class S4ndActivity extends SDLActivity {
         boolean hasGame = false;
         for (String t : a) if (t.equals("fs_game")) hasGame = true;
         if (!hasGame) { a.add("+set"); a.add("fs_game"); a.add("s4ndmod26"); }
+        a.add("+set"); a.add("cl_buildCode"); a.add(String.valueOf(S4ndUpdate.buildCode(this)));   // for servers that require a minimum build
         return a.toArray(new String[0]);
     }
 }

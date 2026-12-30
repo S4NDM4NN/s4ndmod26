@@ -2586,6 +2586,8 @@ void CL_InitInput( void ) {
 	Cvar_Get( "cl_touchAlpha", "1", CVAR_ARCHIVE );
 	// where the button groups sit and how big each is ("dx dy size" for the right-thumb, left-thumb and top-row groups; cl_touch.c)
 	Cvar_Get( "cl_touchLayout", "0 0 1 0 0 1 0 0 1", CVAR_ARCHIVE );
+	// single buttons the player moved, resized or took out of their group ("id:group,x,y,size" each; only the changed ones; cl_touch.c)
+	Cvar_Get( "cl_touchButtons", "", CVAR_ARCHIVE );
 
 	// on-screen readout of raw SDL joystick/gamecontroller state vs. the
 	// engine's own K_PAD0_* key state - see SCR_DrawGamepadDebugOverlay.

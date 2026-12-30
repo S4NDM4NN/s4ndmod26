@@ -68,9 +68,20 @@ static float idleBaseX, idleBaseY;
 // Button groups: the right thumb's, the left thumb's, the top menu row.  The player can move each one and size it on its own
 // (the layout editor below); the setting is the cvar cl_touchLayout: "dx dy size" for each group in that order, dx/dy as a
 // share of the screen's width/height from where the group sits by default, size a multiplier on top of cl_touchScale.
-enum { GR_RIGHT, GR_LEFT, GR_TOP, GR_COUNT };
+enum { GR_RIGHT, GR_LEFT, GR_TOP, GR_COUNT, GR_FREE = GR_COUNT };
 static float grDx[GR_COUNT], grDy[GR_COUNT], grS[GR_COUNT];         // as laid out this frame (offsets after the on-screen clamp)
 static float grBox[GR_COUNT][4];                                    // each group's bounds on screen: x0 y0 x1 y1
+static qboolean grHas[GR_COUNT];                                    // the group has a member (an empty group has no outline)
+static float grK[GR_COUNT], grAx[GR_COUNT], grAy[GR_COUNT], grOxPx[GR_COUNT], grOyPx[GR_COUNT];   // this frame's transform of each group
+
+// Per button (cl_touchButtons): the group it is in (GR_FREE: none), where it sits and how big it is.  Only buttons that differ from the
+// template are stored, as "id:group,x,y,size" (x and y in thousandths of the screen's width/height, size in tenths):
+//   in a group: x,y are an offset from the button's default spot, in the group's own (unscaled) space, so the group still scales it;
+//   free:       x,y are the screen position of its centre; it is sized by cl_touchScale only.
+static int   btnG[TB_COUNT];                                        // current group
+static float btnOx[TB_COUNT], btnOy[TB_COUNT], btnS[TB_COUNT];     // offset or position (shares of the screen), own size multiplier
+static float btnDefX[TB_COUNT], btnDefY[TB_COUNT], btnDefR[TB_COUNT];   // the template's spot and radius (before any scaling)
+
 #define GR_DEFAULT "0 0 1 0 0 1 0 0 1"
 static float TouchClamp( float lo, float v, float hi );
 #define TouchClampF TouchClamp
@@ -84,6 +95,56 @@ static int TouchGroupOf( int i ) {
 	default:
 		return GR_TOP;
 	}
+}
+
+static void TouchButtonsLoad( void ) {
+	char buf[256], *tok, *save = NULL;
+	int i;
+
+	for ( i = 0; i < TB_COUNT; i++ ) {
+		btnG[i] = TouchGroupOf( i );
+		btnOx[i] = btnOy[i] = 0.0f;
+		btnS[i] = 1.0f;
+	}
+	Q_strncpyz( buf, Cvar_VariableString( "cl_touchButtons" ), sizeof( buf ) );
+	for ( tok = strtok_r( buf, " ", &save ); tok; tok = strtok_r( NULL, " ", &save ) ) {
+		int id, g, x, y, sz;
+
+		if ( sscanf( tok, "%d:%d,%d,%d,%d", &id, &g, &x, &y, &sz ) != 5 || id < 0 || id >= TB_COUNT || g < 0 || g > GR_FREE ) {
+			continue;
+		}
+		btnG[id] = g;
+		btnOx[id] = TouchClampF( -1.5f, x / 1000.0f, 1.5f );
+		btnOy[id] = TouchClampF( -1.5f, y / 1000.0f, 1.5f );
+		btnS[id] = TouchClampF( 0.5f, sz / 10.0f, 2.0f );
+	}
+	// Scope and Binoc share one spot and are never shown together: Binoc follows Scope
+	btnG[TB_BINOC] = btnG[TB_SCOPE];
+	btnOx[TB_BINOC] = btnOx[TB_SCOPE];
+	btnOy[TB_BINOC] = btnOy[TB_SCOPE];
+	btnS[TB_BINOC] = btnS[TB_SCOPE];
+}
+
+static void TouchButtonsStore( void ) {
+	char out[256] = "";
+	int i;
+
+	for ( i = 0; i < TB_COUNT; i++ ) {
+		int x = (int)floorf( btnOx[i] * 1000.0f + 0.5f ), y = (int)floorf( btnOy[i] * 1000.0f + 0.5f ), sz = (int)floorf( btnS[i] * 10.0f + 0.5f );
+		const char *t;
+
+		if ( i == TB_BINOC ) {
+			continue;                   // follows Scope
+		}
+		if ( btnG[i] == TouchGroupOf( i ) && x == 0 && y == 0 && sz == 10 ) {
+			continue;                   // as in the template
+		}
+		t = va( "%d:%d,%d,%d,%d ", i, btnG[i], x, y, sz );
+		if ( strlen( out ) + strlen( t ) < sizeof( out ) ) {
+			Q_strcat( out, sizeof( out ), t );
+		}
+	}
+	Cvar_Set( "cl_touchButtons", out );
 }
 
 static void TouchLayoutLoad( void ) {
@@ -192,9 +253,30 @@ static void TouchLayout( void ) {
 	idleBaseX = 22 * v;
 	idleBaseY = lyH - 36 * v;
 
+	// The player's own placement of single buttons (cl_touchButtons) on top of the template: a button in a group is moved and sized
+	// in the group's own space (so the group still scales it); a free button is put at its screen position.
+	TouchButtonsLoad();
+	{
+		int i;
+
+		for ( i = 0; i < TB_COUNT; i++ ) {
+			btnDefX[i] = btnX[i];
+			btnDefY[i] = btnY[i];
+			btnDefR[i] = btnR[i];
+			if ( btnG[i] == GR_FREE ) {
+				btnX[i] = btnOx[i] * lyW;
+				btnY[i] = btnOy[i] * lyH;
+			} else {
+				btnX[i] += btnOx[i] * lyW;
+				btnY[i] += btnOy[i] * lyH;
+			}
+			btnR[i] *= btnS[i];
+		}
+	}
+
 	// Groups: each cluster of buttons shrinks about its own screen corner (thumbs rest in the corners), so with a smaller size
 	// the buttons are smaller AND closer together.  The player's own offset and size for the group (cl_touchLayout) come on
-	// top; the group as a whole is kept on screen.
+	// top; the group as a whole is kept on screen.  A free button belongs to no group: only the overall size applies.
 	{
 		int g, i;
 
@@ -204,7 +286,7 @@ static void TouchLayout( void ) {
 			float k = scale * grS[g], x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f, ox, oy, sx = 0.0f, sy = 0.0f, sr = 0.0f;
 
 			for ( i = 0; i < TB_COUNT; i++ ) {
-				if ( TouchGroupOf( i ) != g ) {
+				if ( btnG[i] != g ) {
 					continue;
 				}
 				btnX[i] = ax + ( btnX[i] - ax ) * k;
@@ -225,10 +307,17 @@ static void TouchLayout( void ) {
 				if ( sx + sr > x1 ) x1 = sx + sr;
 				if ( sy + sr > y1 ) y1 = sy + sr;
 			}
-			ox = TouchClamp( -x0, grDx[g] * lyW, lyW - x1 );
-			oy = TouchClamp( -y0, grDy[g] * lyH, lyH - y1 );
+			grHas[g] = x1 >= x0;
+			grK[g] = k; grAx[g] = ax; grAy[g] = ay;
+			if ( !grHas[g] ) {
+				ox = oy = 0.0f;                 // an empty group: nothing to place
+				x0 = y0 = x1 = y1 = 0.0f;
+			} else {
+				ox = TouchClamp( -x0, grDx[g] * lyW, lyW - x1 );
+				oy = TouchClamp( -y0, grDy[g] * lyH, lyH - y1 );
+			}
 			for ( i = 0; i < TB_COUNT; i++ ) {
-				if ( TouchGroupOf( i ) == g ) {
+				if ( btnG[i] == g ) {
 					btnX[i] += ox;
 					btnY[i] += oy;
 				}
@@ -240,7 +329,15 @@ static void TouchLayout( void ) {
 			}
 			grDx[g] = ox / lyW;                 // what the clamp left: the editor moves from here
 			grDy[g] = oy / lyH;
+			grOxPx[g] = ox; grOyPx[g] = oy;
 			grBox[g][0] = x0 + ox; grBox[g][1] = y0 + oy; grBox[g][2] = x1 + ox; grBox[g][3] = y1 + oy;
+		}
+		for ( i = 0; i < TB_COUNT; i++ ) {
+			if ( btnG[i] == GR_FREE ) {
+				btnR[i] *= scale;
+				btnX[i] = TouchClamp( btnR[i], btnX[i], lyW - btnR[i] );
+				btnY[i] = TouchClamp( btnR[i], btnY[i], lyH - btnR[i] );
+			}
 		}
 		lyBtn  *= scale;
 	}
@@ -628,8 +725,11 @@ static void TouchPanelDraw( void ) {
 Opened by the panel's Edit layout button.  The three button groups get an outline: drag one to move it, tap it and use - / + in
 the bar at the top to size it.  Reset puts every group back, Done returns to the panel.  The result is cl_touchLayout.
 */
-static int editSel = -1, editFinger = -1;
+static int editSel = -1, editBtn = -1, editFinger = -1;       // the selected group / button (one of them, or neither), the dragging finger
+static int editDragBtn = -1;                                  // a button is being dragged
 static float editLx, editLy;
+static float frzBox[GR_COUNT][4];                             // while a button is dragged: the groups' outlines without it
+static qboolean frzHas[GR_COUNT];
 static float edX, edY, edW, edH, edMinusX, edPlusX, edResetX, edDoneX, edBtn, edBtnW;
 
 static void TouchEditLayout( void ) {
@@ -654,8 +754,57 @@ static void TouchLayoutStore( void ) {
 static void TouchEditOpen( void ) {
 	panelOpen = qfalse;
 	editOpen = qtrue;
-	editSel = editFinger = -1;
+	editSel = editBtn = editFinger = editDragBtn = -1;
 	panelFinger = panelDrag = -1;
+}
+
+// the outlines of the groups as they would be without button `skip` (what a dropped button is tested against)
+static void TouchFreezeBoxes( int skip ) {
+	int g, i;
+
+	for ( g = 0; g < GR_COUNT; g++ ) {
+		float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
+
+		for ( i = 0; i < TB_COUNT; i++ ) {
+			if ( btnG[i] != g || i == skip || i == TB_BINOC ) {
+				continue;
+			}
+			if ( btnX[i] - btnR[i] < x0 ) x0 = btnX[i] - btnR[i];
+			if ( btnY[i] - btnR[i] < y0 ) y0 = btnY[i] - btnR[i];
+			if ( btnX[i] + btnR[i] > x1 ) x1 = btnX[i] + btnR[i];
+			if ( btnY[i] + btnR[i] > y1 ) y1 = btnY[i] + btnR[i];
+		}
+		if ( g == GR_LEFT ) {                              // the stick's resting circle is always in the left group
+			float sr = lyBase * 0.5f;
+
+			if ( idleBaseX - sr < x0 ) x0 = idleBaseX - sr;
+			if ( idleBaseY - sr < y0 ) y0 = idleBaseY - sr;
+			if ( idleBaseX + sr > x1 ) x1 = idleBaseX + sr;
+			if ( idleBaseY + sr > y1 ) y1 = idleBaseY + sr;
+		}
+		frzHas[g] = x1 >= x0;
+		frzBox[g][0] = x0; frzBox[g][1] = y0; frzBox[g][2] = x1; frzBox[g][3] = y1;
+	}
+}
+
+// the group whose (frozen) outline holds this point, the smallest one if several do; -1 for none
+static int TouchFrozenGroupAt( float x, float y ) {
+	int g, best = -1;
+	float bestArea = 1e18f, pad = 8.0f * lyDp;
+
+	for ( g = 0; g < GR_COUNT; g++ ) {
+		float area;
+
+		if ( !frzHas[g] || !InRect( x, y, frzBox[g][0] - pad, frzBox[g][1] - pad, frzBox[g][2] - frzBox[g][0] + 2 * pad, frzBox[g][3] - frzBox[g][1] + 2 * pad ) ) {
+			continue;
+		}
+		area = ( frzBox[g][2] - frzBox[g][0] ) * ( frzBox[g][3] - frzBox[g][1] );
+		if ( area < bestArea ) {
+			bestArea = area;
+			best = g;
+		}
+	}
+	return best;
 }
 
 static void TouchEditEvent( int type, int id, float x, float y ) {
@@ -672,25 +821,60 @@ static void TouchEditEvent( int type, int id, float x, float y ) {
 		}
 		if ( InRect( x, y, edX, edY, edW, edH ) ) {                    // the bar
 			float by = edY + ( edH - edBtn ) * 0.5f;
+			qboolean any = editBtn >= 0 || editSel >= 0;
+			float step = 0.0f;
 
-			if ( editSel >= 0 && InRect( x, y, edMinusX, by, edBtn, edBtn ) ) {
-				grS[editSel] = TouchClamp( 0.6f, floorf( ( grS[editSel] - 0.1f ) * 10.0f + 0.5f ) / 10.0f, 1.4f );
-				TouchLayoutStore();
-			} else if ( editSel >= 0 && InRect( x, y, edPlusX, by, edBtn, edBtn ) ) {
-				grS[editSel] = TouchClamp( 0.6f, floorf( ( grS[editSel] + 0.1f ) * 10.0f + 0.5f ) / 10.0f, 1.4f );
-				TouchLayoutStore();
+			if ( any && InRect( x, y, edMinusX, by, edBtn, edBtn ) ) {
+				step = -0.1f;
+			} else if ( any && InRect( x, y, edPlusX, by, edBtn, edBtn ) ) {
+				step = 0.1f;
 			} else if ( InRect( x, y, edResetX, by, edBtnW, edBtn ) ) {
 				Cvar_Set( "cl_touchLayout", GR_DEFAULT );
+				Cvar_Set( "cl_touchButtons", "" );
 			} else if ( InRect( x, y, edDoneX, by, edBtnW, edBtn ) ) {
 				editOpen = qfalse;
 				panelOpen = qtrue;
-				editSel = editFinger = -1;
+				editSel = editBtn = editFinger = editDragBtn = -1;
+			}
+			if ( step != 0.0f ) {
+				if ( editBtn >= 0 ) {
+					btnS[editBtn] = TouchClamp( 0.5f, floorf( ( btnS[editBtn] + step ) * 10.0f + 0.5f ) / 10.0f, 2.0f );
+					TouchButtonsStore();
+				} else {
+					grS[editSel] = TouchClamp( 0.6f, floorf( ( grS[editSel] + step ) * 10.0f + 0.5f ) / 10.0f, 1.4f );
+					TouchLayoutStore();
+				}
 			}
 			return;
 		}
+		// a button first (the nearest centre among those under the finger), then a group's outline
+		{
+			int hit = -1;
+			float bestD = 1e18f;
+
+			for ( i = 0; i < TB_COUNT; i++ ) {
+				float dx = x - btnX[i], dy = y - btnY[i], r = btnR[i] + 4.0f * lyDp, dd = dx * dx + dy * dy;
+
+				if ( !TouchBtnVisible( i ) || dd > r * r || dd >= bestD ) {
+					continue;
+				}
+				bestD = dd;
+				hit = i;
+			}
+			if ( hit >= 0 ) {
+				editBtn = hit;
+				editSel = -1;
+				editDragBtn = hit;
+				editFinger = id;
+				editLx = btnX[hit] - x;                         // where the finger holds it
+				editLy = btnY[hit] - y;
+				TouchFreezeBoxes( hit );
+				return;
+			}
+		}
 		// a group: the selected one wins when outlines overlap, then the smallest
 		g = -1;
-		if ( editSel >= 0 && InRect( x, y, grBox[editSel][0] - pad, grBox[editSel][1] - pad,
+		if ( editSel >= 0 && grHas[editSel] && InRect( x, y, grBox[editSel][0] - pad, grBox[editSel][1] - pad,
 				grBox[editSel][2] - grBox[editSel][0] + 2 * pad, grBox[editSel][3] - grBox[editSel][1] + 2 * pad ) ) {
 			g = editSel;
 		} else {
@@ -699,13 +883,15 @@ static void TouchEditEvent( int type, int id, float x, float y ) {
 			for ( i = 0; i < GR_COUNT; i++ ) {
 				float area = ( grBox[i][2] - grBox[i][0] ) * ( grBox[i][3] - grBox[i][1] );
 
-				if ( InRect( x, y, grBox[i][0] - pad, grBox[i][1] - pad, grBox[i][2] - grBox[i][0] + 2 * pad, grBox[i][3] - grBox[i][1] + 2 * pad ) && area < best ) {
+				if ( grHas[i] && InRect( x, y, grBox[i][0] - pad, grBox[i][1] - pad, grBox[i][2] - grBox[i][0] + 2 * pad, grBox[i][3] - grBox[i][1] + 2 * pad ) && area < best ) {
 					best = area;
 					g = i;
 				}
 			}
 		}
 		editSel = g;
+		editBtn = -1;
+		editDragBtn = -1;
 		if ( g >= 0 ) {
 			editFinger = id;
 			editLx = x;
@@ -714,6 +900,14 @@ static void TouchEditEvent( int type, int id, float x, float y ) {
 		return;
 	}
 	if ( id != editFinger ) {
+		return;
+	}
+	if ( type == 1 && editDragBtn >= 0 ) {
+		// the button follows the finger, as a free button; where it lands decides its group (on release)
+		btnG[editDragBtn] = GR_FREE;
+		btnOx[editDragBtn] = ( x + editLx ) / lyW;
+		btnOy[editDragBtn] = ( y + editLy ) / lyH;
+		TouchButtonsStore();
 		return;
 	}
 	if ( type == 1 && editSel >= 0 ) {
@@ -725,7 +919,26 @@ static void TouchEditEvent( int type, int id, float x, float y ) {
 		TouchLayoutStore();
 	}
 	if ( type == 2 ) {
+		if ( editDragBtn >= 0 ) {
+			int tg = TouchFrozenGroupAt( btnX[editDragBtn], btnY[editDragBtn] );
+
+			if ( tg >= 0 && btnG[editDragBtn] == GR_FREE ) {
+				// join that group: an offset from the button's default spot, in the group's own (unscaled) space, that puts it where it is now
+				float k = grK[tg] > 0.01f ? grK[tg] : 1.0f;
+				float ux = ( btnX[editDragBtn] - grOxPx[tg] - grAx[tg] ) / k + grAx[tg];
+				float uy = ( btnY[editDragBtn] - grOyPx[tg] - grAy[tg] ) / k + grAy[tg];
+
+				btnG[editDragBtn] = tg;
+				btnOx[editDragBtn] = ( ux - btnDefX[editDragBtn] ) / lyW;
+				btnOy[editDragBtn] = ( uy - btnDefY[editDragBtn] ) / lyH;
+			} else if ( btnG[editDragBtn] == GR_FREE ) {
+				btnOx[editDragBtn] = btnX[editDragBtn] / lyW;                // free: where it is
+				btnOy[editDragBtn] = btnY[editDragBtn] / lyH;
+			}
+			TouchButtonsStore();
+		}
 		editFinger = -1;
+		editDragBtn = -1;
 	}
 }
 
@@ -742,29 +955,52 @@ static void TouchEditDraw( void ) {
 		veil = { 0, 0, 0, 0.55f };
 	float d = lyDp, cw = 7.0f * d, savedAlpha = touchAlpha, by, a = 7.0f * d, t = 2.0f * d;
 	int g;
+	qboolean any;
 
 	TouchLayout();
 	TouchEditLayout();
 	touchAlpha = 1.0f;
+	any = editSel >= 0 || editBtn >= 0;
 
-	for ( g = 0; g < GR_COUNT; g++ ) {
-		float pad = 6.0f * d;
+	if ( editDragBtn >= 0 ) {
+		// a button is in the air: the groups' outlines without it, the one it would land in lit
+		int tg = TouchFrozenGroupAt( btnX[editDragBtn], btnY[editDragBtn] );
 
-		TouchOutline( grBox[g][0] - pad, grBox[g][1] - pad, grBox[g][2] + pad, grBox[g][3] + pad, g == editSel ? 3.0f * d : 1.5f * d,
-			g == editSel ? gold : faint );
+		for ( g = 0; g < GR_COUNT; g++ ) {
+			float pad = 6.0f * d;
+
+			if ( frzHas[g] ) {
+				TouchOutline( frzBox[g][0] - pad, frzBox[g][1] - pad, frzBox[g][2] + pad, frzBox[g][3] + pad, g == tg ? 3.0f * d : 1.5f * d, g == tg ? gold : faint );
+			}
+		}
+	} else {
+		for ( g = 0; g < GR_COUNT; g++ ) {
+			float pad = 6.0f * d;
+
+			if ( grHas[g] ) {
+				TouchOutline( grBox[g][0] - pad, grBox[g][1] - pad, grBox[g][2] + pad, grBox[g][3] + pad, g == editSel ? 3.0f * d : 1.5f * d,
+					g == editSel ? gold : faint );
+			}
+		}
+	}
+	if ( editBtn >= 0 && TouchBtnVisible( editBtn ) ) {
+		static const vec4_t tint = { 1, 0.78f, 0.31f, 0.35f };
+
+		TouchDisc( btnX[editBtn], btnY[editBtn], btnR[editBtn] + 4.0f * d, tint );          // the selected button: a gold glow under its label
 	}
 
 	TouchRect( edX - 2.0f, edY - 2.0f, edW + 4.0f, edH + 4.0f, edge );
 	TouchRect( edX, edY, edW, edH, bg );
 	by = edY + ( edH - edBtn ) * 0.5f;
-	TouchRing( edMinusX + edBtn * 0.5f, by + edBtn * 0.5f, edBtn * 0.5f, dim, editSel >= 0 ? btn : grey );
-	TouchRing( edPlusX + edBtn * 0.5f, by + edBtn * 0.5f, edBtn * 0.5f, dim, editSel >= 0 ? btn : grey );
+	TouchRing( edMinusX + edBtn * 0.5f, by + edBtn * 0.5f, edBtn * 0.5f, dim, any ? btn : grey );
+	TouchRing( edPlusX + edBtn * 0.5f, by + edBtn * 0.5f, edBtn * 0.5f, dim, any ? btn : grey );
 	TouchRect( edMinusX + edBtn * 0.5f - a, by + edBtn * 0.5f - t, 2.0f * a, 2.0f * t, white );
 	TouchRect( edPlusX + edBtn * 0.5f - a, by + edBtn * 0.5f - t, 2.0f * a, 2.0f * t, white );
 	TouchRect( edPlusX + edBtn * 0.5f - t, by + edBtn * 0.5f - a, 2.0f * t, 2.0f * a, white );
-	re.SetColor( editSel >= 0 ? gold : dim );
+	re.SetColor( any ? gold : dim );
 	{
-		const char *label = editSel >= 0 ? va( "Size %d%%", (int)( grS[editSel] * 100.0f + 0.5f ) ) : "Tap a group";
+		const char *label = editBtn >= 0 ? va( "Button %d%%", (int)( btnS[editBtn] * 100.0f + 0.5f ) ) :
+			( editSel >= 0 ? va( "Group %d%%", (int)( grS[editSel] * 100.0f + 0.5f ) ) : "Tap to select" );
 
 		TouchText( ( edMinusX + edBtn + edPlusX ) * 0.5f, edY + edH * 0.5f, cw * 0.9f, label );
 	}
@@ -776,7 +1012,7 @@ static void TouchEditDraw( void ) {
 
 	// a hint at the bottom
 	{
-		const char *hint = "Drag a group to move it. Tap it, then - or + to resize it.";
+		const char *hint = "Drag a button or a group. Tap one, then - or + to resize it.";
 		float hw = strlen( hint ) * 5.0f * d;
 
 		TouchRect( ( lyW - hw ) * 0.5f - 8.0f * d, lyH - 30.0f * d, hw + 16.0f * d, 22.0f * d, veil );

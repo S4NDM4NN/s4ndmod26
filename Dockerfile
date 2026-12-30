@@ -326,6 +326,8 @@ RUN printf '#pragma once\n#define MOD_BUILD_VERSION "S4NDMoD %s"\n' "${VERSION}"
 #   play_keystore  the upload keystore (the .jks file)
 #   play_keyenv    NAME=value lines: S4ND_KEYSTORE_PASSWORD, S4ND_KEY_ALIAS, S4ND_KEY_PASSWORD
 # Only the CI job for a push to main builds this target (docker build --target android-aab-out --output ...).
+# The CI job runs the stages below (and uploads their output to Google Play and Meta) only when a push to main builds a new game
+# version: a change to a game path (see tools/ci/game-version.sh), this file included.
 FROM game-android-apk AS android-aab
 ARG VERSION=dev
 SHELL ["/bin/bash", "-c"]

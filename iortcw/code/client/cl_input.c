@@ -2005,9 +2005,9 @@ static void CL_XRDebug( const usercmd_t *cmd ) {
 		for ( i = 0; i < (int)( sizeof( cl.snap.ps.ammo ) / sizeof( cl.snap.ps.ammo[0] ) ); i++ ) {
 			spare += cl.snap.ps.ammo[i];
 		}
-		Com_Printf( "[xr] fire pitch=%.1f yaw=%.1f kick=%.2f atk=%d trig=%d wp=%d wstate=%d wdelay=%d wtime=%d wb=%d clip=%d spare=%d msec=%d t=%d\n", cl.viewangles[PITCH], cl.viewangles[YAW], cl_recoilPitch->value, atk, XR_PadAxis( 5 ),
+		Com_Printf( "[xr] fire pitch=%.1f yaw=%.1f kick=%.2f atk=%d trig=%d wp=%d wstate=%d wdelay=%d wtime=%d wb=%d clip=%d spare=%d msec=%d t=%d ef=%x ctime=%d now=%d\n", cl.viewangles[PITCH], cl.viewangles[YAW], cl_recoilPitch->value, atk, XR_PadAxis( 5 ),
 					cl.snap.ps.weapon, cl.snap.ps.weaponstate, cl.snap.ps.weaponDelay, cl.snap.ps.weaponTime, cmd->wbuttons,
-					clips, spare, cls.frametime, now );
+					clips, spare, cls.frametime, now, cl.snap.ps.eFlags, cl.snap.ps.classWeaponTime, cl.snap.serverTime );
 		lastLog = now;
 	}
 	wasAtk = atk;

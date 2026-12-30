@@ -2311,7 +2311,7 @@ static qboolean UI_TouchInput( void ) {
 
 	DC->getCVarString( "cl_input", in, sizeof( in ) );
 	DC->getCVarString( "cl_platform", plat, sizeof( plat ) );
-	return !Q_stricmp( in, "touch" ) || !Q_stricmp( plat, "and" );
+	return !Q_stricmp( in, "touch" ) || !Q_stricmp( plat, "and" ) || !Q_stricmp( plat, "vr" );		// (the headset: the on-screen keyboard has no Insert key either)
 }
 
 static void Item_TextField_Begin( itemDef_t *item ) {

@@ -1342,7 +1342,7 @@ static int VRK_Layout( vrkKey_t *k ) {
 	{
 		// the bottom row: shift, move, space, backspace, enter
 		static const struct { int code; float w; const char *label; } sp[5] = {
-			{ VRK_SHIFT, 74, "Shift" }, { VRK_MOVE, 46, "^v" }, { VRK_SPACE, 168, "Space" }, { VRK_BACK, 74, "Del" }, { VRK_ENTER, 74, "OK" }
+			{ VRK_SHIFT, 74, "Shift" }, { VRK_MOVE, 46, "^v" }, { VRK_SPACE, 168, "Space" }, { VRK_BACK, 74, "Back" }, { VRK_ENTER, 74, "OK" }
 		};
 		float tot = 0, x;
 

@@ -2375,7 +2375,7 @@ static void CG_VRScopeOnGun( const vec3_t muzzle, const vec3_t fwd, const vec3_t
 		float cosEye = DotProduct( d, fwd );
 
 		ringOn = ( near && ( ringOn ? ( dist < 24.0f && cosEye < -0.65f ) : ( dist < 18.0f && cosEye < -0.8f ) ) ) ? qtrue : qfalse;
-		atEye = ringOn;
+		atEye = ( ringOn && CG_VRCvarFloat( "vr_scopeFull", 0.0f ) > 0.0f ) ? qtrue : qfalse;		// off unless asked for: vr_scopeFull 1
 	}
 	if ( atEye ) {
 		// the scope is at the eye: the lens grows to fill a fixed part of the view (so there is a picture to aim by, whatever

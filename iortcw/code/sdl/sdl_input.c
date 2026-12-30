@@ -2036,9 +2036,18 @@ void IN_Frame( void )
 			( Key_GetCatcher( ) & ( KEYCATCH_CONSOLE | KEYCATCH_MESSAGE ) );
 		if ( wantText != textInput ) {
 			textInput = wantText;
-			if ( wantText ) SDL_StartTextInput( ); else SDL_StopTextInput( );
+			if ( wantText ) {
+				// a real-sized box for the text input (the default is one pixel, which the headset's keyboard may not accept)
+				SDL_Rect r;
+				r.x = cls.glconfig.vidWidth / 4;
+				r.y = cls.glconfig.vidHeight / 2;
+				r.w = cls.glconfig.vidWidth / 2;
+				r.h = 80;
+				SDL_SetTextInputRect( &r );
+				SDL_StartTextInput( );
+			} else SDL_StopTextInput( );
 		}
-		cl_vrKeyboard = ( wantText && XR_Active( ) ) ? 1 : 0;		// the headset has no system keyboard: the game draws one
+		cl_vrKeyboard = ( wantText && XR_Active( ) && Cvar_Get( "vr_ownKeyboard", "0", CVAR_ARCHIVE )->integer ) ? 1 : 0;		// the headset has no system keyboard: the game draws one
 	}
 #endif
 

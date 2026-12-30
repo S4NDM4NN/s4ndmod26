@@ -1304,7 +1304,7 @@ the field needs no special code.  The keyboard is in the menu's 640x480 units, a
 moves it to the top when the field being edited is under it.
 =============================================================================
 */
-int cl_vrKeyboard;				// set by the input code: 1 while something wants typing and the headset is in use
+int cl_vrKeyboard;				// vr_ownKeyboard 0 leaves it to the headset's own keyboard; set by the input code: 1 while something wants typing and the headset is in use
 
 #define VRK_KEYS 64
 typedef struct {

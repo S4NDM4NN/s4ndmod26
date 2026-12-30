@@ -229,17 +229,17 @@ jobs:
           umask 077
           D="$RUNNER_TEMP/play"; rm -rf "$D"; mkdir -p "$D/out"
           trap 'rm -rf "$D"' EXIT
-          # base64 of the file (the way they should be stored); the two text files are also taken as they are, should the
-          # secret hold the file itself (the runner masks a secret in the log either way)
-          decode() { # name value kind
-            case "$3:$2" in
-              json:'{'*|env:*S4ND_KEYSTORE_PASSWORD=*) printf '%s\n' "$2" ;;
-              *) printf '%s' "$2" | tr -d '\r\n ' | base64 -d || { echo "::error::the secret $1 is not valid base64 (and not the plain file)" >&2; return 1; } ;;
+          # Each secret is base64 of the file, on ONE line.  A secret holding the plain multi-line file is printed in full in this
+          # job's log (the runner only masks single-line secrets), so it is refused here: store it as base64 instead.
+          decode() { # name value
+            case "$2" in
+              '{'*|*S4ND_KEYSTORE_PASSWORD=*) echo "::error::the secret $1 holds the plain file, which the runner prints in the log: store it as one-line base64 and replace the credential" >&2; return 1 ;;
             esac
+            printf '%s' "$2" | tr -d '\r\n ' | base64 -d || { echo "::error::the secret $1 is not valid base64" >&2; return 1; }
           }
-          decode ANDROID_UPLOAD_KEYSTORE "$ANDROID_UPLOAD_KEYSTORE_B64" bin > "$D/upload.jks"
-          decode ANDROID_UPLOAD_KEY_ENV "$ANDROID_UPLOAD_KEY_ENV_B64" env > "$D/upload.env"
-          decode PLAY_SERVICE_ACCOUNT_JSON "$PLAY_SERVICE_ACCOUNT_JSON_B64" json > "$D/service-account.json"
+          decode ANDROID_UPLOAD_KEYSTORE "$ANDROID_UPLOAD_KEYSTORE_B64" > "$D/upload.jks"
+          decode ANDROID_UPLOAD_KEY_ENV "$ANDROID_UPLOAD_KEY_ENV_B64" > "$D/upload.env"
+          decode PLAY_SERVICE_ACCOUNT_JSON "$PLAY_SERVICE_ACCOUNT_JSON_B64" > "$D/service-account.json"
           # belt and braces: mask the decoded values too, should anything echo them
           while IFS='=' read -r k v; do
             v="${v%$'\r'}"

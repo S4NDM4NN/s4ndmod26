@@ -1857,6 +1857,164 @@ static qboolean CG_VRHeld( void ) {
 	return (qboolean)( vr[0] == '1' );
 }
 
+
+/*
+==============
+CG_VRAddOverlay
+
+VR: show where the hands and holsters are (vr_overlay, from the engine).  A glow on each hand, blue when open, yellow with
+the grip down, green holding the weapon.  At each holster, the weapon owned for it (the one in hand is in the hand), with a
+glow that wakes up as the right hand comes close and turns green when it is inside and a grab would take it.
+==============
+*/
+void CG_VRAddOverlay( void ) {
+	static const struct { float pitch, yaw, scale; } pose[7] = {
+		{ 0, 0, 0 },
+		{ 0, 180, 0.9f },		// 1 knife: lying across, point back
+		{ 80, 0, 0.8f },		// 2 pistol: muzzle down
+		{ -70, 0, 0.55f },		// 3 primary: slung over the shoulder, muzzle up
+		{ -90, 0, 1.0f },		// 4 grenade
+		{ -90, 0, 1.0f },		// 5 syringe, pliers, smoke
+		{ -90, 0, 1.0f },		// 6 dynamite, medkit, ammo
+	};
+	char buf[512];
+	const char *p = buf;
+	float v[8 + 5 * 6];
+	int i, n = 0, state;
+	vec3_t right;
+	refEntity_t re;
+
+	if ( !CG_VRHeld() || !cg.snap || cg.renderingThirdPerson ) {
+		return;
+	}
+	trap_Cvar_VariableStringBuffer( "vr_overlay", buf, sizeof( buf ) );
+	for ( n = 0; n < (int)( sizeof( v ) / sizeof( v[0] ) ) && p && *p; n++ ) {
+		v[n] = atof( p );
+		p = strchr( p, ' ' );
+		if ( p ) {
+			p++;
+		}
+	}
+	if ( n < (int)( sizeof( v ) / sizeof( v[0] ) ) ) {
+		return;
+	}
+	state = (int)v[4];
+	VectorSet( right, v[5], v[6], v[7] );
+
+	// the hands
+	memset( &re, 0, sizeof( re ) );
+	re.reType = RT_SPRITE;
+	re.customShader = cgs.media.sparkFlareShader;
+	re.radius = 2.4f;
+	VectorSet( re.origin, v[1], v[2], v[3] );
+	re.shaderRGBA[3] = 255;
+	if ( state == 2 ) {
+		re.shaderRGBA[1] = 255;
+	} else if ( state == 1 || state == 3 ) {
+		re.shaderRGBA[0] = 255; re.shaderRGBA[1] = 220;
+	} else {
+		re.shaderRGBA[1] = 150; re.shaderRGBA[2] = 255;
+	}
+	trap_R_AddRefEntityToScene( &re );
+
+	// a magazine taken from the pouch, carried in the left hand until it is in the weapon
+	if ( state == 3 ) {
+		static qhandle_t magModel;
+		vec3_t ang;
+		int a;
+
+		if ( !magModel ) {
+			magModel = trap_R_RegisterModel( "models/powerups/ammo/am9mm_s.md3" );
+		}
+		if ( magModel ) {
+			memset( &re, 0, sizeof( re ) );
+			re.hModel = magModel;
+			VectorSet( re.origin, v[1], v[2], v[3] );
+			VectorCopy( re.origin, re.oldorigin );
+			VectorSet( ang, 0, v[0], 0 );
+			AnglesToAxis( ang, re.axis );
+			for ( a = 0; a < 3; a++ ) {
+				VectorScale( re.axis[a], 0.7f, re.axis[a] );
+			}
+			re.nonNormalizedAxes = qtrue;
+			trap_R_AddRefEntityToScene( &re );
+		}
+	}
+
+	memset( &re, 0, sizeof( re ) );
+	re.reType = RT_SPRITE;
+	re.customShader = cgs.media.sparkFlareShader;
+	re.radius = 1.6f;
+	VectorCopy( right, re.origin );
+	re.shaderRGBA[0] = re.shaderRGBA[1] = re.shaderRGBA[2] = 255;
+	re.shaderRGBA[3] = 200;
+	trap_R_AddRefEntityToScene( &re );
+
+	// the holsters
+	for ( i = 0; i < 6; i++ ) {
+		const float *h = &v[8 + 5 * i];
+		int bank = (int)h[4], k, w = 0;
+		float d, rad = h[3];
+		vec3_t o, dv;
+
+		if ( bank < 1 || bank > 6 ) {
+			continue;
+		}
+		VectorSet( o, h[0], h[1], h[2] );
+
+		// the weapon owned for this holster (not the one in hand)
+		for ( k = 0; k < MAX_WEAPS_IN_BANK_MP; k++ ) {
+			int cand = weapBanksMultiPlayer[bank][k];
+
+			if ( cand && COM_BitCheck( cg.snap->ps.weapons, cand ) && cand != cg.snap->ps.weapon ) {
+				w = cand;
+				break;
+			}
+		}
+		if ( w ) {
+			CG_RegisterWeapon( w );
+			if ( cg_weapons[w].weaponModel[W_TP_MODEL] ) {
+				vec3_t ang;
+				float s = pose[bank].scale;
+				int a;
+
+				memset( &re, 0, sizeof( re ) );
+				re.hModel = cg_weapons[w].weaponModel[W_TP_MODEL];
+				VectorCopy( o, re.origin );
+				VectorCopy( o, re.oldorigin );
+				ang[PITCH] = pose[bank].pitch;
+				ang[YAW] = v[0] + pose[bank].yaw;
+				ang[ROLL] = 0;
+				AnglesToAxis( ang, re.axis );
+				for ( a = 0; a < 3; a++ ) {
+					VectorScale( re.axis[a], s, re.axis[a] );
+				}
+				re.nonNormalizedAxes = qtrue;
+				trap_R_AddRefEntityToScene( &re );
+			}
+		}
+
+		// the glow: wakes as the hand comes close
+		VectorSubtract( right, o, dv );
+		d = VectorLength( dv );
+		if ( w && d < rad * 2.5f ) {
+			memset( &re, 0, sizeof( re ) );
+			re.reType = RT_SPRITE;
+			re.customShader = cgs.media.sparkFlareShader;
+			VectorCopy( o, re.origin );
+			re.radius = 4.0f;
+			if ( d < rad ) {
+				re.shaderRGBA[1] = 255;
+				re.shaderRGBA[3] = 255;
+			} else {
+				re.shaderRGBA[0] = 255; re.shaderRGBA[1] = 255; re.shaderRGBA[2] = 255;
+				re.shaderRGBA[3] = (byte)( 160.0f * ( 1.0f - ( d - rad ) / ( rad * 1.5f ) ) );
+			}
+			trap_R_AddRefEntityToScene( &re );
+		}
+	}
+}
+
 /*
 ==============
 CG_VRMuzzleWorld

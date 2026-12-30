@@ -1297,10 +1297,11 @@ static const struct { float fwd, left, up, r; int bank; const char *name; } hols
 };
 #define NUM_HOLSTERS ( (int)( sizeof( holster ) / sizeof( holster[0] ) ) )
 
+static qboolean magHeld;		// the left hand is carrying a magazine to the weapon
+
 static void updatePouches( void )
 {
 	static float lastSqL, lastSqR;
-	static qboolean magHeld;
 	static int lastZone = -1;
 	float sqL = pad.squeeze[0], sqR = pad.squeeze[1], p[3], scale;
 	qboolean risingL = ( sqL >= 0.6f && lastSqL < 0.6f ) ? qtrue : qfalse;
@@ -1462,6 +1463,8 @@ static void updateDrop( void )
 			armed = qtrue;
 			armedAt = now;
 			XR_Haptic( 1, 0.35f, 0.05f );
+			if( Cvar_VariableIntegerValue( "vr_debug" ) )
+				Com_Printf( "[xr] drop armed\n" );
 		}
 		return;
 	}
@@ -1473,7 +1476,8 @@ static void updateDrop( void )
 	}
 
 	{
-		float cur[3], bestV = 0, dy = 0, total = 0;
+		float cur[3], bestV = 0, bestDy = 0;
+		qboolean thrown = qfalse;
 
 		cur[0] = hist[( n - 1 ) % DROP_HIST].p[0];
 		cur[1] = hist[( n - 1 ) % DROP_HIST].p[1];
@@ -1491,23 +1495,71 @@ static void updateDrop( void )
 			d[2] = hist[j].p[2] - cur[2];
 			fall = d[1];
 			dist = vec3Len( d );
-			if( dt >= 40 && fall / ( dt / 1000.0f ) > bestV )
+			if( dt >= 40 && fall > bestDy )
 			{
+				bestDy = fall;
 				bestV = fall / ( dt / 1000.0f );
-				dy = fall;
-				total = dist;
+			}
+			// any span that falls 28 cm, at 2.5 m/s or more, mostly straight down
+			if( dt >= 40 && fall >= 0.28f && fall / ( dt / 1000.0f ) >= 2.5f && fall >= 0.6f * dist )
+			{
+				thrown = qtrue;
+				bestDy = fall;
+				bestV = fall / ( dt / 1000.0f );
+				break;
 			}
 		}
-		if( bestV >= 2.5f && dy >= 0.28f && dy >= 0.6f * total )
+		if( thrown )
 		{
 			xrEvents |= XR_EVT_DROP;
 			XR_Haptic( 1, 0.8f, 0.08f );
 			armed = qfalse;
 			spent = qtrue;
 			if( Cvar_VariableIntegerValue( "vr_debug" ) )
-				Com_Printf( "[xr] drop gesture: fell %.2f m, peak %.1f m/s\n", dy, bestV );
+				Com_Printf( "[xr] drop gesture: fell %.2f m, %.1f m/s\n", bestDy, bestV );
 		}
 	}
+}
+
+qboolean XR_GetOverlay( float *headYawWorld, vec3_t left, vec3_t right, int *leftState, float hol[XR_NUM_HOLSTERS][5] )
+{
+	float upm = Cvar_Get( "vr_unitsPerMeter", "37", CVAR_ARCHIVE )->value, scale = Cvar_Get( "vr_pouchScale", "1", CVAR_ARCHIVE )->value;
+	float sy = sin( DEG2RAD( xr_bodyYaw ) ), cy = cos( DEG2RAD( xr_bodyYaw ) );
+	float hy = sin( DEG2RAD( headYaw ) ), hc = cos( DEG2RAD( headYaw ) );
+	float rel[3];
+	vec3_t head;
+	int i;
+
+	if( !XR_Active() || !headPosValid || !xr_hand.valid || !xr_offhand.valid )
+		return qfalse;
+	if( upm < 1.0f )
+		upm = 37.0f;
+	if( scale < 0.3f )
+		scale = 0.3f;
+
+	rel[0] = headPosT[0] - refPos[0];
+	rel[1] = headPosT[1] - refPos[1];
+	rel[2] = headPosT[2] - refPos[2];
+	toGame( rel, head );
+	VectorScale( head, upm, head );
+
+	for( i = 0; i < NUM_HOLSTERS; i++ )
+	{
+		float x = holster[i].fwd * hc - holster[i].left * hy;		// along the head's heading: forward, left
+		float y = holster[i].fwd * hy + holster[i].left * hc;
+		float px = head[0] + x * upm, py = head[1] + y * upm;
+
+		hol[i][0] = px * cy - py * sy;						// spin the tracking space by the body's yaw
+		hol[i][1] = px * sy + py * cy;
+		hol[i][2] = head[2] + holster[i].up * upm;
+		hol[i][3] = holster[i].r * scale * upm;
+		hol[i][4] = holster[i].bank;
+	}
+	*headYawWorld = AngleNormalize180( headYaw + xr_bodyYaw );
+	VectorCopy( xr_offhand.offset, left );
+	VectorCopy( xr_hand.offset, right );
+	*leftState = magHeld ? 3 : ( xr_gripped ? 2 : ( pad.squeeze[0] >= 0.6f ? 1 : 0 ) );
+	return qtrue;
 }
 
 /*

@@ -1676,6 +1676,7 @@ void CG_DrawActiveFrame( int serverTime, stereoFrame_t stereoView, qboolean demo
 		DEBUGTIME
 
 		CG_AddLocalEntities();
+		CG_VRAddOverlay();      // VR: the hands and holsters
 
 		DEBUGTIME
 

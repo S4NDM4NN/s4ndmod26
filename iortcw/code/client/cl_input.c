@@ -1867,6 +1867,47 @@ static void CL_XRPublishMuzzle( void ) {
 
 /*
 ==================
+CL_XRPublishOverlay
+
+Tell cgame where both hands and every holster are in the world (vr_overlay), so it can draw them: a glow on each hand and
+the weapon you own at each holster.  Format: head yaw, left hand x y z and its state (0 open, 1 squeezed, 2 holding the
+weapon), right hand x y z, then x y z radius bank for each holster.  vr_overlay_show 0 hides it all.  Cleared when the
+weapon isn't in play.
+==================
+*/
+static void CL_XRPublishOverlay( void ) {
+	static qboolean wasSet;
+	char buf[512];
+	float hol[XR_NUM_HOLSTERS][5], yaw;
+	vec3_t eye, l, r;
+	int state, i;
+
+	if ( !XR_Active() || !cl.snap.valid || CL_XRFlat() || !Cvar_Get( "vr_overlay_show", "1", CVAR_ARCHIVE )->integer ||
+		 !XR_GetOverlay( &yaw, l, r, &state, hol ) ) {
+		if ( wasSet ) {
+			Cvar_Set( "vr_overlay", "" );
+			wasSet = qfalse;
+		}
+		return;
+	}
+	VectorCopy( cl.cgameClientLerpOrigin, eye );
+	if ( VectorLength( eye ) == 0.0f ) {
+		VectorCopy( cl.snap.ps.origin, eye );
+		eye[2] += cl.snap.ps.viewheight;
+	}
+	Com_sprintf( buf, sizeof( buf ), "%.0f %.1f %.1f %.1f %d %.1f %.1f %.1f", yaw,
+				 eye[0] + l[0], eye[1] + l[1], eye[2] + l[2], state, eye[0] + r[0], eye[1] + r[1], eye[2] + r[2] );
+	for ( i = 0; i < XR_NUM_HOLSTERS; i++ ) {
+		Q_strcat( buf, sizeof( buf ), va( " %.1f %.1f %.1f %.1f %d", eye[0] + hol[i][0], eye[1] + hol[i][1], eye[2] + hol[i][2],
+										  hol[i][3], (int)hol[i][4] ) );
+	}
+	Cvar_Get( "vr_overlay", "", CVAR_TEMP );
+	Cvar_Set( "vr_overlay", buf );
+	wasSet = qtrue;
+}
+
+/*
+==================
 CL_XRDebug
 
 vr_debug 1: log every change of the fire button and, while it is held, the trigger and the weapon's state four times
@@ -1992,6 +2033,7 @@ usercmd_t CL_CreateCmd( void ) {
 		CL_XRCorrectAim();				// it fires from the eye: aim the eye at what the barrel points at
 	}
 	CL_XRPublishMuzzle();
+	CL_XRPublishOverlay();
 	CL_XRHandGestures( &cmd );
 	CL_XRDebug( &cmd );
 #endif

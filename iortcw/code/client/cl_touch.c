@@ -880,7 +880,7 @@ width; the lines and gap markers it locked to are left in snapGuide / snapSeg fo
 */
 static void TouchSnap( int self, float rs, float *px, float *py ) {
 	float ox[TB_COUNT + 1], oy[TB_COUNT + 1], orad[TB_COUNT + 1], T = 9.0f * lyDp, c[2], *P[2], best, snap, other;
-	int n = 0, i, a, b, k, ax, sgn, spk[2], spa[2], spb[2];
+	int n = 0, i, a, b, k, ax, sgn, spk[2], spa[2], spb[2], og[TB_COUNT + 1];
 	qboolean got, spacing, aligned, sp[2];
 
 	snapGuide[0] = snapGuide[1] = -1.0f;
@@ -889,10 +889,10 @@ static void TouchSnap( int self, float rs, float *px, float *py ) {
 		if ( i == self || i == TB_BINOC || !TouchBtnVisible( i ) ) {
 			continue;
 		}
-		ox[n] = btnX[i]; oy[n] = btnY[i]; orad[n] = btnR[i];
+		ox[n] = btnX[i]; oy[n] = btnY[i]; orad[n] = btnR[i]; og[n] = btnG[i];
 		n++;
 	}
-	ox[n] = idleBaseX; oy[n] = idleBaseY; orad[n] = lyBase * 0.5f;
+	ox[n] = idleBaseX; oy[n] = idleBaseY; orad[n] = lyBase * 0.5f; og[n] = GR_LEFT;
 	n++;
 	c[0] = *px; c[1] = *py;
 	P[0] = ox; P[1] = oy;
@@ -925,7 +925,7 @@ static void TouchSnap( int self, float rs, float *px, float *py ) {
 				for ( b = a + 1; b < n; b++ ) {
 					float gap = fabsf( P[ax][a] - P[ax][b] );
 
-					if ( fabsf( other - P[1 - ax][a] ) > orad[a] * 1.6f || fabsf( other - P[1 - ax][b] ) > orad[b] * 1.6f || gap < 4.0f * lyDp ) {
+					if ( og[a] != og[k] || og[b] != og[k] || fabsf( other - P[1 - ax][a] ) > orad[a] * 1.6f || fabsf( other - P[1 - ax][b] ) > orad[b] * 1.6f || gap < 4.0f * lyDp ) {
 						continue;                             // the pair is not in this row / column too, or sits on top of each other
 					}
 					for ( sgn = -1; sgn <= 1; sgn += 2 ) {

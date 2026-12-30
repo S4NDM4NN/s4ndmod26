@@ -2864,15 +2864,15 @@
         for (var q = 0; q < 4; q++) document.getElementById('teS' + q).style.display = 'none';
       }
       function snapPoint(self, cx, cy) {
-        var P = [[], []], R = [], T = 9;
+        var P = [[], []], R = [], OG = [], T = 9;
         BEL.forEach(function (el, i) {
           if (i === self || i === BN) return;
           var r = el.getBoundingClientRect();
           if (!r.width) return;
-          P[0].push((r.left + r.right) / 2); P[1].push((r.top + r.bottom) / 2); R.push(r.width / 2);
+          P[0].push((r.left + r.right) / 2); P[1].push((r.top + r.bottom) / 2); R.push(r.width / 2); OG.push(B[i].g);
         });
         var sb = document.getElementById('tcMoveBase').getBoundingClientRect();
-        if (sb.width) { P[0].push((sb.left + sb.right) / 2); P[1].push((sb.top + sb.bottom) / 2); R.push(sb.width / 2); }
+        if (sb.width) { P[0].push((sb.left + sb.right) / 2); P[1].push((sb.top + sb.bottom) / 2); R.push(sb.width / 2); OG.push(1); }
         var n = R.length, c = [cx, cy], guide = [-1, -1], sp = [null, null], mid = [window.innerWidth / 2, window.innerHeight / 2];
         for (var ax = 0; ax < 2; ax++) {
           var best = T, snap = c[ax], got = false, spacing = null, other = c[1 - ax], k, a, b;
@@ -2883,7 +2883,7 @@
             if (Math.abs(other - P[1 - ax][k]) > R[k] * 1.6) continue;                    // not in this row / column
             for (a = 0; a < n; a++) for (b = a + 1; b < n; b++) {
               var gap = Math.abs(P[ax][a] - P[ax][b]);
-              if (Math.abs(other - P[1 - ax][a]) > R[a] * 1.6 || Math.abs(other - P[1 - ax][b]) > R[b] * 1.6 || gap < 4) continue;   // the pair is not in this row / column too, or on top of each other
+              if (OG[a] !== OG[k] || OG[b] !== OG[k] || Math.abs(other - P[1 - ax][a]) > R[a] * 1.6 || Math.abs(other - P[1 - ax][b]) > R[b] * 1.6 || gap < 4) continue;   // the pair is not in this row / column too, or on top of each other
               [-1, 1].forEach(function (sgn) {
                 var cand = P[ax][k] + sgn * gap, dd = Math.abs(c[ax] - cand);
                 if (dd < best) { best = dd; snap = cand; got = true; spacing = { k: k, a: a, b: b }; }

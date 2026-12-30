@@ -1935,7 +1935,7 @@ void CG_VRAddOverlay( void ) {
 	};
 	char buf[512];
 	const char *p = buf;
-	float v[8 + 5 * 6];
+	float v[8 + 5 * 7];
 	int i, n = 0, state;
 	vec3_t right;
 	refEntity_t re;
@@ -2000,16 +2000,53 @@ void CG_VRAddOverlay( void ) {
 	trap_R_AddRefEntityToScene( &re );
 
 	// the holsters
-	for ( i = 0; i < 6; i++ ) {
+	for ( i = 0; i < 7; i++ ) {
 		const float *h = &v[8 + 5 * i];
 		int bank = (int)h[4], k, w = 0;
 		float d, rad = h[3];
 		vec3_t o, dv;
 
-		if ( bank < 1 || bank > 6 ) {
+		if ( bank < 1 || bank > 7 ) {
 			continue;
 		}
 		VectorSet( o, h[0], h[1], h[2] );
+
+		// the magazines on the belt: only while the weapon in hand has reserve ammo, one for each full clip left (up to three)
+		if ( bank == 7 ) {
+			static qhandle_t beltMag;
+			int weap = cg.snap->ps.weapon, reserve, perClip, count;
+
+			if ( weap <= 0 || weap >= WP_NUM_WEAPONS || !ammoTable[weap].maxclip ) {
+				continue;
+			}
+			reserve = cg.snap->ps.ammo[BG_FindAmmoForWeapon( weap )];
+			perClip = ammoTable[weap].maxclip;
+			if ( reserve <= 0 ) {
+				continue;
+			}
+			count = ( reserve + perClip - 1 ) / perClip;
+			if ( count > 3 ) {
+				count = 3;
+			}
+			if ( !beltMag ) {
+				beltMag = trap_R_RegisterModel( "models/powerups/ammo/am9mm_s.md3" );
+			}
+			if ( beltMag ) {
+				float fx = cos( DEG2RAD( v[0] ) ), fy = sin( DEG2RAD( v[0] ) );
+
+				for ( k = 0; k < count; k++ ) {
+					float side = ( k - ( count - 1 ) * 0.5f ) * 3.0f;
+
+					memset( &re, 0, sizeof( re ) );
+					re.hModel = beltMag;
+					VectorSet( re.origin, o[0] - fy * side, o[1] + fx * side, o[2] );
+					VectorCopy( re.origin, re.oldorigin );
+					CG_VRFitModel( &re, 5.0f, v[0], 0, 0, qtrue );
+					trap_R_AddRefEntityToScene( &re );
+				}
+			}
+			continue;
+		}
 
 		// the weapon owned for this holster (not the one in hand)
 		for ( k = 0; k < MAX_WEAPS_IN_BANK_MP; k++ ) {

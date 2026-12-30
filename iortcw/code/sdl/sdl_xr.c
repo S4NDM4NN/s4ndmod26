@@ -1295,6 +1295,7 @@ static const struct { float fwd, left, up, r; int bank; const char *name; } hols
 	{  0.14f,  0.20f, -0.30f, 0.14f, 4, "grenades" },
 	{  0.14f, -0.20f, -0.30f, 0.14f, 5, "special" },
 	{  0.16f, -0.08f, -0.52f, 0.14f, 6, "special 2" },
+	{  0.15f,  0.10f, -0.50f, 0.10f, 7, "magazines" },	// only drawn: the magazine is taken from below the weapon
 };
 #define NUM_HOLSTERS ( (int)( sizeof( holster ) / sizeof( holster[0] ) ) )
 
@@ -1329,7 +1330,11 @@ static void updatePouches( void )
 
 		for( i = 0; i < NUM_HOLSTERS; i++ )
 		{
-			float f = zoneFill( p, holster[i].fwd, holster[i].left, holster[i].up, holster[i].r * scale );
+			float f;
+
+			if( holster[i].bank > 6 )
+				continue;
+			f = zoneFill( p, holster[i].fwd, holster[i].left, holster[i].up, holster[i].r * scale );
 
 			if( f < best )
 			{

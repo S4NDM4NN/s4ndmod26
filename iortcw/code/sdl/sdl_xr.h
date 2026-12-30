@@ -54,7 +54,7 @@ float XR_Squeeze( int hand );
 int XR_TakeEvents( void );
 int XR_TakeBank( void );
 qboolean XR_FireBlocked( void );
-#define XR_NUM_HOLSTERS 6
+#define XR_NUM_HOLSTERS 7		// the six weapon holsters, and the magazines on the belt (bank 7)
 // the hands and holsters for the overlay, relative to the player's eye origin in world axes (game units).
 // hol[i] = x, y, z, radius, weapon bank.  Returns false when the hands are not tracked.
 qboolean XR_GetOverlay( float *headYawWorld, vec3_t left, vec3_t right, int *leftState, float hol[XR_NUM_HOLSTERS][5] );

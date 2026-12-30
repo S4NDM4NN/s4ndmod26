@@ -341,14 +341,15 @@ RUN --mount=type=secret,id=play_keystore --mount=type=secret,id=play_keyenv \
     ANDROID_VERSION_CODE="$(( ($(date +%s) - $(date -d 2026-01-01T00:00:00Z +%s)) / 60 ))" \
     ANDROID_BUILD=release ANDROID_BUNDLE=1 /build/tools/local/build_android.sh apk \
     && mkdir -p /out && cp "$ANDROID_WORK"/apk/app/build/outputs/bundle/release/*.aab /out/s4ndmod26.aab \
-    # the same release, signed with the same key, as an APK: the Meta Quest store takes APKs, not bundles
-    && ANDROID_PK3="$(ls /build/pk3/s4ndmod26_*.pk3)" ANDROID_VERSION_NAME="${VERSION}" \
+    # the same release, signed with the same key, as an APK for the Meta Quest store (it takes APKs, not bundles, and
+    # wants head tracking declared as required: S4ND_QUEST=1)
+    && S4ND_QUEST=1 ANDROID_PK3="$(ls /build/pk3/s4ndmod26_*.pk3)" ANDROID_VERSION_NAME="${VERSION}" \
     ANDROID_VERSION_CODE="$(( ($(date +%s) - $(date -d 2026-01-01T00:00:00Z +%s)) / 60 ))" \
     ANDROID_BUILD=release /build/tools/local/build_android.sh apk \
-    && cp "$ANDROID_WORK"/apk/app/build/outputs/apk/release/*.apk /out/s4ndmod26-release.apk
+    && cp "$ANDROID_WORK"/apk/app/build/outputs/apk/release/*.apk /out/s4ndmod26-quest.apk
 
 FROM scratch AS android-aab-out
-COPY --from=android-aab /out/s4ndmod26.aab /out/s4ndmod26-release.apk /
+COPY --from=android-aab /out/s4ndmod26.aab /out/s4ndmod26-quest.apk /
 
 FROM repo.s4ndmod.com/s4ndmod/s4ndmod26-build-base:linux AS iortcw-builder
 ARG VERSION=dev

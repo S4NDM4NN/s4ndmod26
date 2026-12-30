@@ -2195,6 +2195,9 @@ static void CG_VRLens( const vec3_t c, const vec3_t rt, const vec3_t up, const v
 		CG_VRFlat( 20, ring, glass );
 	}
 
+	if ( aspect > 1.0f ) {
+		return;			// the binoculars have no cross
+	}
 	// the cross, a hair in front of the glass
 	VectorMA( c, 0.12f, toEye, c2 );
 	VectorMA( c2, -radius * aspect, rt, pts[0] ); VectorMA( pts[0], 0.03f, up, pts[0] );
@@ -2360,36 +2363,36 @@ static void CG_VRBinoculars( const vec3_t hand, const vec3_t fwdIn ) {
 
 	// the hand is at the eyepiece end: the oval lens is there and the barrels run forward from it
 	for ( i = 0; i < 2; i++ ) {
-		float side = i ? 2.4f : -2.4f;
+		float side = i ? 1.7f : -1.7f;
 
-		VectorMA( hand, 2.4f, fwd, a );
+		VectorMA( hand, 1.5f, fwd, a );
 		VectorMA( a, side, rt, a );
-		VectorMA( a, 8.0f, fwd, b );
-		CG_VRTube( a, b, lft, up, 1.9f, 2.1f, body );				// barrel
-		VectorMA( a, 8.0f, fwd, a );
-		VectorMA( a, 1.2f, fwd, b );
-		CG_VRTube( a, b, lft, up, 2.3f, 2.3f, rubber );				// rim
+		VectorMA( a, 4.5f, fwd, b );
+		CG_VRTube( a, b, lft, up, 1.3f, 1.5f, body );				// barrel
+		VectorMA( a, 4.5f, fwd, a );
+		VectorMA( a, 0.7f, fwd, b );
+		CG_VRTube( a, b, lft, up, 1.7f, 1.7f, rubber );				// rim
 	}
-	VectorMA( hand, 4.6f, fwd, a );
-	VectorMA( a, -2.4f, rt, b );
-	VectorMA( a, 2.4f, rt, a );
-	CG_VRTube( a, b, fwd, up, 0.7f, 0.7f, black );					// bridge
+	VectorMA( hand, 3.0f, fwd, a );
+	VectorMA( a, -1.7f, rt, b );
+	VectorMA( a, 1.7f, rt, a );
+	CG_VRTube( a, b, fwd, up, 0.5f, 0.5f, black );					// bridge
 
 	// the oval housing round the lens (a hair behind it) and the lens itself, at the eyepiece end
 	VectorMA( hand, 0.2f, fwd, c );
 	for ( i = 0; i < 24; i++ ) {
 		float ang = i * 2.0f * M_PI / 24.0f;
 
-		VectorMA( c, 1.5f, fwd, ring[i] );
-		VectorMA( ring[i], 5.7f * cos( ang ), rt, ring[i] );
-		VectorMA( ring[i], 3.6f * sin( ang ), up, ring[i] );
+		VectorMA( c, 0.9f, fwd, ring[i] );
+		VectorMA( ring[i], 3.5f * cos( ang ), rt, ring[i] );
+		VectorMA( ring[i], 2.2f * sin( ang ), up, ring[i] );
 	}
 	CG_VRFlat( 24, ring, black );
-	VectorMA( c, 1.4f, fwd, c );
-	CG_VRLens( c, rt, up, toEye, 3.2f, 1.6f, qtrue );
+	VectorMA( c, 0.7f, fwd, c );
+	CG_VRLens( c, rt, up, toEye, 1.3f, 1.6f, qtrue );
 
 	vrScope.active = qtrue;
-	VectorMA( hand, 2.0f, fwd, vrScope.origin );
+	VectorMA( hand, 1.0f, fwd, vrScope.origin );
 	VectorCopy( fwd, vrScope.fwd );
 	VectorCopy( lft, vrScope.left );
 	VectorCopy( up, vrScope.up );

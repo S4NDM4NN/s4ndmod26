@@ -208,10 +208,10 @@ jobs:
           docker push "$REG/s4ndmod26-web:latest"
 
       # Google Play: a push to main that built a new game version also builds the release-signed app bundle and puts it
-      # on the internal testing track (promotion to production is a separate step: tools/ci/play-publish.sh promote).
+      # on the internal testing track and promotes it to closed beta (promotion to production is a separate step: tools/ci/play-publish.sh promote).
       # Never for pull requests: the upload key and the Play service account must not be readable by PR code.  Skipped
       # when the game was not rebuilt (nothing new to ship) or the secrets are not set.
-      - name: Build and upload the Android bundle to Google Play (internal testing)
+      - name: Build and upload the Android bundle to Google Play (internal testing, then closed beta)
         if: gitea.event_name == 'push' && (env.BUILD_GAME == '1' || contains(github.event.head_commit.message, '[publish]'))
         # All three secrets are base64 of the file, on ONE line: the runner masks a secret in the log only when it is a
         # single line, and it prints the env of every step (a multi-line secret here was printed in full).
@@ -256,6 +256,17 @@ jobs:
           cp "$D/out/s4ndmod26-quest.apk" "$RUNNER_TEMP/android-out/"
           PLAY_SERVICE_ACCOUNT_FILE="$D/service-account.json" PLAY_RELEASE_NOTES="S4NDMoD $GAME_VERSION" \
             tools/ci/play-publish.sh upload "$D/out/s4ndmod26.aab" "$GAME_VERSION"
+          # Then move the same release from internal testing to the closed beta track.  `alpha` is the API's name for the first
+          # closed testing track; set the repository variable PLAY_BETA_TRACK for a closed track with another name, or to
+          # `none` to stop here.  A failed promotion (a draft app, a track still in review) is a warning, not a failed job:
+          # the upload above is already done and the Meta step below still has to run.  Production is separate and manual
+          # (Kargo, once the app has production access): tools/ci/play-publish.sh promote <release> production.
+          BETA_TRACK="${{ vars.PLAY_BETA_TRACK }}"; BETA_TRACK="${BETA_TRACK:-alpha}"
+          if [ "$BETA_TRACK" != none ]; then
+            PLAY_SERVICE_ACCOUNT_FILE="$D/service-account.json" \
+              tools/ci/play-publish.sh promote "$GAME_VERSION" "$BETA_TRACK" \
+              || echo "::warning::promoting $GAME_VERSION to the $BETA_TRACK track failed (see above); it stays on internal testing"
+          fi
 
       # Meta Horizon Store (Quest): the Quest-manifest, release-signed APK the step above built goes to the alpha channel (promotion to
       # the store is a separate step: tools/ci/meta-publish.sh promote).  Needs the Play step to have built it, so it

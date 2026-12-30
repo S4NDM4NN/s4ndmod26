@@ -63,6 +63,7 @@ static float lyW, lyH, lyDp;            // screen size, pixels per CSS-like dp
 static float lyBase, lyBtn;
 static float btnX[TB_COUNT], btnY[TB_COUNT], btnR[TB_COUNT];
 static float idleBaseX, idleBaseY;
+static float touchAlpha = 1.0f;         // cl_touchAlpha: opacity of everything drawn
 
 static qboolean btnDown[TB_COUNT];
 static qboolean crouchOn;
@@ -107,7 +108,7 @@ static float TouchClamp( float lo, float v, float hi ) {
 }
 
 static void TouchLayout( void ) {
-	float v, vcss, sm, b;
+	float v, vcss, sm, b, scale;
 
 	lyW = (float)cls.glconfig.vidWidth;
 	lyH = (float)cls.glconfig.vidHeight;
@@ -118,8 +119,10 @@ static void TouchLayout( void ) {
 	}
 	v = ( lyW < lyH ? lyW : lyH ) / 100.0f;             // 1 vmin in pixels
 	vcss = v / lyDp;
-	lyBtn  = TouchClamp( 52.0f, 15.0f * vcss, 72.0f ) * lyDp;
-	lyBase = TouchClamp( 110.0f, 30.0f * vcss, 170.0f ) * lyDp;
+	// cl_touchScale (Touch Controls menu) resizes the buttons and the stick; their positions stay where they are
+	scale = TouchClamp( 0.5f, Cvar_VariableValue( "cl_touchScale" ), 1.5f );
+	lyBtn  = TouchClamp( 52.0f, 15.0f * vcss, 72.0f ) * lyDp * scale;
+	lyBase = TouchClamp( 110.0f, 30.0f * vcss, 170.0f ) * lyDp * scale;
 	b  = lyBtn;
 	sm = lyBtn * 0.8f;
 
@@ -497,7 +500,11 @@ static void TouchDisc( float cx, float cy, float r, const vec4_t color ) {
 	// One textured quad per disc (gfx/s4nd/touch_disc, in the mod pk3).  The row-by-row fallback below is hundreds of
 	// draw calls per frame, which a browser (every GL call crosses into JavaScript) cannot keep up with.
 	if ( discShader ) {
-		re.SetColor( color );
+		vec4_t c;
+
+		Vector4Copy( color, c );
+		c[3] *= touchAlpha;
+		re.SetColor( c );
 		re.DrawStretchPic( cx - r, cy - r, 2.0f * r, 2.0f * r, 0, 0, 1, 1, discShader );
 		return;
 	}
@@ -511,7 +518,13 @@ static void TouchDisc( float cx, float cy, float r, const vec4_t color ) {
 		n = 120;
 	}
 	top = cy - r;
-	re.SetColor( color );
+	{
+		vec4_t c;
+
+		Vector4Copy( color, c );
+		c[3] *= touchAlpha;
+		re.SetColor( c );
+	}
 	for ( i = 0; i < n; i++ ) {
 		float y0 = floorf( top + 2.0f * r * i / n + 0.5f );
 		float y1 = floorf( top + 2.0f * r * ( i + 1 ) / n + 0.5f );
@@ -564,9 +577,13 @@ void CL_TouchDraw( void ) {
 	static const vec4_t fillIdle = { 0, 0, 0, 0.25f }, fillOn = { 0.38f, 0.5f, 0.75f, 0.7f };
 	static const vec4_t knobCol = { 1, 1, 1, 0.55f }, knobIdle = { 1, 1, 1, 0.28f }, textCol = { 1, 1, 1, 0.9f };
 	qboolean active = CL_TouchActive();
+	vec4_t textColA;
 	int i;
 
 	discShader = re.RegisterShaderNoMip( "gfx/s4nd/touch_disc" );
+	touchAlpha = TouchClamp( 0.3f, Cvar_VariableValue( "cl_touchAlpha" ), 1.0f );
+	Vector4Copy( textCol, textColA );
+	textColA[3] *= touchAlpha;
 	if ( fire.offAt && Sys_Milliseconds() >= fire.offAt ) {
 		fire.offAt = 0;
 		FireOff();
@@ -584,7 +601,7 @@ void CL_TouchDraw( void ) {
 		if ( TouchOverlayOn() ) {
 			TouchLayout();
 			TouchRing( btnX[TB_MENU], btnY[TB_MENU], btnR[TB_MENU], ringOn, fillOn );
-			re.SetColor( textCol );
+			re.SetColor( textColA );
 			TouchText( btnX[TB_MENU], btnY[TB_MENU], btnR[TB_MENU] * 2.0f * 0.8f / 5.0f, "Close" );
 			re.SetColor( NULL );
 		}
@@ -615,7 +632,7 @@ void CL_TouchDraw( void ) {
 		float maxSize = 8.0f * lyDp;
 
 		TouchRing( btnX[i], btnY[i], btnR[i], on ? ringOn : ringIdle, on ? fillOn : fillIdle );
-		re.SetColor( textCol );
+		re.SetColor( textColA );
 		TouchText( btnX[i], btnY[i], size > maxSize ? maxSize : size, tbDefs[i].label );
 	}
 	re.SetColor( NULL );

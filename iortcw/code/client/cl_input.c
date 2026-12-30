@@ -2578,6 +2578,10 @@ void CL_InitInput( void ) {
 	cl_touchLookPitch = Cvar_Get( "cl_touchLookPitch", "0.7", CVAR_ARCHIVE );
 	// extra turn for a fast swipe: up to (1 + this) times cl_touchLookSens per pixel (from 600 px/s, full at 1800)
 	cl_touchLookAccel = Cvar_Get( "cl_touchLookAccel", "1.5", CVAR_ARCHIVE );
+	// size and opacity of the on-screen buttons and stick (1 = the default size / fully opaque).  Set from the Touch
+	// Controls menu; the Android controls (cl_touch.c) and the browser's (wasm/shell.html) both read them.
+	Cvar_Get( "cl_touchScale", "1", CVAR_ARCHIVE );
+	Cvar_Get( "cl_touchAlpha", "1", CVAR_ARCHIVE );
 
 	// on-screen readout of raw SDL joystick/gamecontroller state vs. the
 	// engine's own K_PAD0_* key state - see SCR_DrawGamepadDebugOverlay.

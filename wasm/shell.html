@@ -234,7 +234,7 @@
       /* right hand: Jump where the thumb rests (the rest of the right side is swipe-to-look and tap-to-fire),
          Crouch just below it, Reload up-left of it, weapon switch on the right edge */
       /* the same layout as the Android app's controls (cl_touch.c): centres measured from the screen edges */
-      #touchControls #tcJump { right: calc(28vmin + var(--tcBtn) * 0.7); bottom: calc(28vmin + var(--tcBtn) * 0.7); width: calc(var(--tcBtn) * 1.4); height: calc(var(--tcBtn) * 1.4); font-size: 14px; }
+      #touchControls #tcJump { right: calc(28vmin + var(--tcBtn) * 0.9); bottom: calc(28vmin + var(--tcBtn) * 0.9); }   /* (an ordinary button: its default size multiplier is 1.4, DEFS below) */
       #touchControls #tcCrouch { right: calc(8vmin + var(--tcBtn) * 0.5); bottom: calc(24vmin + var(--tcBtn) * 0.5); }
       #touchControls #tcReload { right: 58vmin; bottom: 38vmin; }
       #touchControls #tcNext { right: calc(8vmin + var(--tcBtn) * 0.4); bottom: calc(42vmin + var(--tcBtn) * 0.4); }
@@ -2714,8 +2714,9 @@
       // own space (thousandths of the screen); free (group 3): the centre's screen position.  Size in tenths.
       var BIDS = ['tcJump', 'tcCrouch', 'tcReload', 'tcNext', 'tcPrev', 'tcLeanL', 'tcLeanR', 'tcUse', 'tcMenu', 'tcLimbo', 'tcScore', 'tcDrop', 'tcScope', 'tcBinoc', 'tcSet'];
       var DEFG = [0, 0, 0, 0, 0, 1, 1, 1, 2, 2, 2, 0, 1, 1, 2];
+      var DEFS = [1.4, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1];                  // size multipliers a button starts at (Jump is just a bigger default)
       var BEL = BIDS.map(function (id) { return document.getElementById(id); });
-      var B = BIDS.map(function (id, i) { return { g: DEFG[i], x: 0, y: 0, s: 1 }; });
+      var B = BIDS.map(function (id, i) { return { g: DEFG[i], x: 0, y: 0, s: DEFS[i] }; });
       var SC = BIDS.indexOf('tcScope'), BN = BIDS.indexOf('tcBinoc');
       var te = document.getElementById('touchEdit'), teBoxes = Array.prototype.slice.call(te.querySelectorAll('.teBox')), sel = -1, selB = -1, editing = false;
       var drag = null, dropG = -1;
@@ -2737,7 +2738,7 @@
           CA[g].ax = clampN(0, m[2] / 1000, 1); CA[g].ay = clampN(0, m[3] / 1000, 1);
           L[g].dx = clampN(-1, m[4] / 1000, 1); L[g].dy = clampN(-1, m[5] / 1000, 1); L[g].s = clampN(0.6, m[6] / 10, 1.4);
         });
-        B.forEach(function (b, i) { b.g = DEFG[i]; b.x = b.y = 0; b.s = 1; });
+        B.forEach(function (b, i) { b.g = DEFG[i]; b.x = b.y = 0; b.s = DEFS[i]; });
         String(call('wasm_get_cvar', 'string', ['string'], ['cl_touchButtons']) || '').trim().split(/\s+/).forEach(function (tok) {
           var m = /^(\d+):(\d+),(-?\d+),(-?\d+),(\d+)$/.exec(tok);
           if (!m) return;
@@ -2770,7 +2771,7 @@
         var out = [];
         B.forEach(function (b, i) {
           var x = Math.round(b.x * 1000), y = Math.round(b.y * 1000), sz = Math.round(b.s * 10);
-          if (i === BN || (b.g === DEFG[i] && !x && !y && sz === 10)) return;
+          if (i === BN || (b.g === DEFG[i] && !x && !y && sz === Math.round(DEFS[i] * 10))) return;
           out.push(i + ':' + b.g + ',' + x + ',' + y + ',' + sz);
         });
         call('wasm_set_cvar', null, ['string', 'string'], ['cl_touchButtons', out.join(' ')]);
@@ -2826,7 +2827,7 @@
       }
       function layoutReset() {
         L.forEach(function (g) { g.dx = 0; g.dy = 0; g.s = 1; });
-        B.forEach(function (b, i) { b.g = DEFG[i]; b.x = b.y = 0; b.s = 1; });
+        B.forEach(function (b, i) { b.g = DEFG[i]; b.x = b.y = 0; b.s = DEFS[i]; });
         layoutApply(); layoutStore(); buttonsStore(); sel = selB = -1; editRefresh();
       }
       function editRefresh(boxes) {
@@ -3021,8 +3022,29 @@
         editRefresh();
       }
       te.addEventListener('pointerup', dragEnd); te.addEventListener('pointercancel', dragEnd);
+      // A button that grew pushes the ones it now overlaps away (each moves in its own group's space), and they push on in turn
+      function pushNeighbours(sel) {
+        for (var iter = 0; iter < 8; iter++) {
+          var rs = BEL[sel].getBoundingClientRect(), sx = (rs.left + rs.right) / 2, sy = (rs.top + rs.bottom) / 2, moved = false, W = window.innerWidth, H = window.innerHeight;
+          var ts = parseFloat(getComputedStyle(root).getPropertyValue('--tcScale')) || 1;
+          B.forEach(function (o, j) {
+            if (j === sel || j === BN) return;
+            var r = BEL[j].getBoundingClientRect();
+            if (!r.width) return;
+            var dx = (r.left + r.right) / 2 - sx, dy = (r.top + r.bottom) / 2 - sy, d = Math.sqrt(dx * dx + dy * dy), need = rs.width / 2 + r.width / 2 + 4;
+            if (d >= need) return;
+            if (d < 1) { dx = 1; dy = 0; d = 1; }
+            var k = o.g === FREE ? 1 : ts * L[o.g].s;
+            o.x += dx / d * (need - d) / k / W; o.y += dy / d * (need - d) / k / H;
+            moved = true;
+          });
+          bindBinoc();
+          if (!moved) break;
+          layoutApply();
+        }
+      }
       function teSize(d) {
-        if (selB >= 0) { var b = B[selB]; b.s = clampN(0.5, Math.round((b.s + d) * 10) / 10, 2); bindBinoc(); layoutApply(); buttonsStore(); editRefresh(); return; }
+        if (selB >= 0) { var b = B[selB]; b.s = clampN(0.5, Math.round((b.s + d) * 10) / 10, 2); bindBinoc(); layoutApply(); if (d > 0) pushNeighbours(selB); buttonsStore(); editRefresh(); return; }
         if (sel < 0) return;
         L[sel].s = Math.min(1.4, Math.max(0.6, Math.round((L[sel].s + d) * 10) / 10)); layoutApply(); layoutStore(); editRefresh();
       }

@@ -100,6 +100,11 @@ static int TouchGroupOf( int i ) {
 	}
 }
 
+// every button is the same size to begin with; Jump just starts at a larger multiplier (so it is an ordinary button the player can size)
+static float TouchDefSize( int i ) {
+	return i == TB_JUMP ? 1.4f : 1.0f;
+}
+
 static void TouchButtonsLoad( void ) {
 	char buf[256], *tok, *save = NULL;
 	int i;
@@ -107,7 +112,7 @@ static void TouchButtonsLoad( void ) {
 	for ( i = 0; i < TB_COUNT; i++ ) {
 		btnG[i] = TouchGroupOf( i );
 		btnOx[i] = btnOy[i] = 0.0f;
-		btnS[i] = 1.0f;
+		btnS[i] = TouchDefSize( i );
 	}
 	Q_strncpyz( buf, Cvar_VariableString( "cl_touchButtons" ), sizeof( buf ) );
 	for ( tok = strtok_r( buf, " ", &save ); tok; tok = strtok_r( NULL, " ", &save ) ) {
@@ -139,7 +144,7 @@ static void TouchButtonsStore( void ) {
 		if ( i == TB_BINOC ) {
 			continue;                   // follows Scope
 		}
-		if ( btnG[i] == TouchGroupOf( i ) && x == 0 && y == 0 && sz == 10 ) {
+		if ( btnG[i] == TouchGroupOf( i ) && x == 0 && y == 0 && sz == (int)floorf( TouchDefSize( i ) * 10.0f + 0.5f ) ) {
 			continue;                   // as in the template
 		}
 		t = va( "%d:%d,%d,%d,%d ", i, btnG[i], x, y, sz );
@@ -285,7 +290,7 @@ static void TouchLayout( void ) {
 	sm = lyBtn * 0.8f;
 
 #define PLACE( i, cx, cy, size ) do { btnX[i] = (cx); btnY[i] = (cy); btnR[i] = (size) * 0.5f; } while ( 0 )
-	PLACE( TB_JUMP,   lyW - 28 * v - b * 0.7f, lyH - 28 * v - b * 0.7f, b * 1.4f );
+	PLACE( TB_JUMP,   lyW - 28 * v - b * 0.7f, lyH - 28 * v - b * 0.7f, b );       // (drawn at 1.4 times this: its default size)
 	PLACE( TB_CROUCH, lyW - 8 * v - b * 0.5f,  lyH - 24 * v - b * 0.5f, b );
 	// level with Jump, a clear gap to its left (it used to touch the Jump circle)
 	PLACE( TB_RELOAD, lyW - 58 * v, lyH - 38 * v, sm );
@@ -999,6 +1004,42 @@ static void TouchClearOverlap( int self, float rs, float *px, float *py ) {
 	}
 }
 
+// A button that grew pushes the ones it now overlaps away (each moves in its own group's space), and they push on in turn
+static void TouchPushNeighbours( int sel ) {
+	int iter, j;
+
+	for ( iter = 0; iter < 8; iter++ ) {
+		qboolean moved = qfalse;
+
+		TouchLayout();
+		for ( j = 0; j < TB_COUNT; j++ ) {
+			float dx, dy, d, need, k;
+
+			if ( j == sel || j == TB_BINOC || !TouchBtnVisible( j ) ) {
+				continue;
+			}
+			dx = btnX[j] - btnX[sel];
+			dy = btnY[j] - btnY[sel];
+			d = sqrtf( dx * dx + dy * dy );
+			need = btnR[sel] + btnR[j] + 4.0f * lyDp;
+			if ( d >= need ) {
+				continue;
+			}
+			if ( d < 1.0f ) {
+				dx = 1.0f; dy = 0.0f; d = 1.0f;
+			}
+			k = ( btnG[j] == GR_FREE || grK[btnG[j]] < 0.01f ) ? 1.0f : grK[btnG[j]];
+			btnOx[j] += dx / d * ( need - d ) / k / lyW;
+			btnOy[j] += dy / d * ( need - d ) / k / lyH;
+			moved = qtrue;
+		}
+		if ( !moved ) {
+			break;
+		}
+		TouchButtonsStore();
+	}
+}
+
 static void TouchEditEvent( int type, int id, float x, float y ) {
 	int g, i;
 	float pad;
@@ -1037,6 +1078,9 @@ static void TouchEditEvent( int type, int id, float x, float y ) {
 				if ( editBtn >= 0 ) {
 					btnS[editBtn] = TouchClamp( 0.5f, floorf( ( btnS[editBtn] + step ) * 10.0f + 0.5f ) / 10.0f, 2.0f );
 					TouchButtonsStore();
+					if ( step > 0.0f ) {
+						TouchPushNeighbours( editBtn );
+					}
 				} else {
 					grS[editSel] = TouchClamp( 0.6f, floorf( ( grS[editSel] + step ) * 10.0f + 0.5f ) / 10.0f, 1.4f );
 					TouchLayoutStore();

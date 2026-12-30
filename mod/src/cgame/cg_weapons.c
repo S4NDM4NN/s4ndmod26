@@ -2372,11 +2372,17 @@ static void CG_VRScopeOnGun( const vec3_t muzzle, const vec3_t fwd, const vec3_t
 		}
 		fov = 2.0f * atan( 1.45f / dist ) * 180.0f / M_PI / zoom;
 		fov = fov < 1.5f ? 1.5f : ( fov > 25.0f ? 25.0f : fov );
+		// The picture looks the way a shot goes: along the view angles the game fires on (they follow the barrel), not
+		// along the drawn rifle, so whatever is in the cross is what the bullet hits, even if the model's barrel is a few
+		// degrees off the controller's forward.
+		vec3_t aimF, aimR, aimU;
+
+		AngleVectors( cg.predictedPlayerState.viewangles, aimF, aimR, aimU );
 		vrScope.active = qtrue;
-		VectorMA( muzzle, 8.0f, fwd, vrScope.origin );		// well past the barrel: the gun is not in the picture
-		VectorCopy( fwd, vrScope.fwd );
-		VectorCopy( lft, vrScope.left );
-		VectorCopy( up, vrScope.up );
+		VectorMA( muzzle, 8.0f, aimF, vrScope.origin );		// well past the barrel: the gun is not in the picture
+		VectorCopy( aimF, vrScope.fwd );
+		VectorNegate( aimR, vrScope.left );
+		VectorCopy( aimU, vrScope.up );
 		vrScope.fov = fov;
 	}
 }

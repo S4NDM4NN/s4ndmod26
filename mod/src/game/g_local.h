@@ -1377,6 +1377,7 @@ void G_Auth_Command( gentity_t *ent );
 void G_Link_Command( gentity_t *ent );
 void G_VRMuzzle_Command( gentity_t *ent );
 void G_VRThrow_Command( gentity_t *ent );
+void G_VRReload_Command( gentity_t *ent );
 void G_Ticket_AccountString( unsigned long long account, char *out, int size );
 
 #include "g_team.h" // teamplay specific stuff
@@ -1585,6 +1586,7 @@ extern vmCvar_t g_swapteams;
 //Gordon
 extern vmCvar_t g_antilag;
 extern vmCvar_t g_vrMuzzle;
+extern vmCvar_t g_vrInstantReload;
 extern vmCvar_t g_maxUnlag;
 
 extern vmCvar_t g_dbgRevive;

@@ -1233,7 +1233,8 @@ static void updateGrip( void )
 //   over the right shoulder  primary         left chest    grenades
 //   right chest   syringe / pliers / smoke   belt, right   dynamite / medkit / ammo
 //
-// The left hand's magazine pouch (belt, left) holds the magazine: grab it there, bring it to the weapon.
+// The magazine: the left hand moves down from the weapon (about 20 to 55 cm below the right hand), the grip goes down to
+// take it, and it is pushed into the weapon with that hand.
 // The client picks the events up: XR_TakeBank, XR_TakeEvents.
 // ---------------------------------------------------------------------------------------------
 
@@ -1384,8 +1385,8 @@ static void updatePouches( void )
 			float perp[3] = { rel[0] - b[0] * t, rel[1] - b[1] * t, rel[2] - b[2] * t };
 			dist = vec3Len( perp );
 		}
-		// the magazine goes in near the hand that holds the weapon: just behind to a hand's length in front of it
-		if( t > -0.10f && t < 0.28f && dist < 0.17f )
+		// pushed into the weapon: the hand is on it, just behind the right hand to a hand's length in front
+		if( t > -0.08f && t < 0.24f && dist < 0.10f )
 		{
 			magHeld = qfalse;
 			xrEvents |= XR_EVT_RELOAD;
@@ -1395,14 +1396,28 @@ static void updatePouches( void )
 		return;
 	}
 
-	if( risingL && xr_reloadable && handInHeadFrame( 0, p ) )
+	if( xr_reloadable )
 	{
-		float m = zoneFill( p, 0.15f, 0.10f, -0.50f, 0.16f * scale );		// belt, left of the buckle
+		static qboolean wasInZone;
+		float rel[3], down, across;
+		qboolean inZone;
 
-		if( Cvar_VariableIntegerValue( "vr_debug" ) )
-			Com_Printf( "[xr] magazine pouch grab at fwd=%.2f left=%.2f up=%.2f fill=%.2f\n", p[0], p[1], p[2], m );
-		if( m < 1.0f )
+		rel[0] = pad.aim[0].position.x - pad.aim[1].position.x;
+		rel[1] = pad.aim[0].position.y - pad.aim[1].position.y;
+		rel[2] = pad.aim[0].position.z - pad.aim[1].position.z;
+		down = -rel[1];											// tracking space: y is up
+		across = sqrtf( rel[0] * rel[0] + rel[2] * rel[2] );
+		inZone = ( down >= 0.20f * scale && down <= 0.55f * scale && across < 0.35f * scale ) ? qtrue : qfalse;
+
+		// a tick as the hand comes down into place, so the magazine can be found without looking
+		if( inZone && !wasInZone && sqL < 0.3f )
+			XR_Haptic( 0, 0.12f, 0.02f );
+		wasInZone = inZone;
+
+		if( risingL && inZone )
 		{
+			if( Cvar_VariableIntegerValue( "vr_debug" ) )
+				Com_Printf( "[xr] magazine grab: %.2f m below the weapon, %.2f m across\n", down, across );
 			magHeld = qtrue;
 			XR_Haptic( 0, 0.5f, 0.05f );
 		}

@@ -3387,6 +3387,11 @@ void ClientCommand( int clientNum ) {
 		return;
 	}
 
+	if ( Q_stricmp( cmd, "vrreload" ) == 0 ) {
+		G_VRReload_Command( ent );       // VR clients: a magazine was pushed into the weapon (g_weapon.c)
+		return;
+	}
+
 	if ( Q_stricmp( cmd, "vrth" ) == 0 ) {
 		G_VRThrow_Command( ent );        // VR clients: how fast the hand was moving as the grenade left it (g_weapon.c)
 		return;

@@ -1595,6 +1595,23 @@ static qboolean CL_XRServerMuzzle( void ) {
 
 /*
 ==================
+CL_XRServerInstantReload
+
+Does this server fill the weapon at once when a VR player pushes a magazine in (g_vrInstantReload in its serverinfo)?
+==================
+*/
+static qboolean CL_XRServerInstantReload( void ) {
+	const char *info;
+
+	if ( clc.state != CA_ACTIVE ) {
+		return qfalse;
+	}
+	info = cl.gameState.stringData + cl.gameState.stringOffsets[CS_SERVERINFO];
+	return atoi( Info_ValueForKey( info, "g_vrInstantReload" ) ) != 0 ? qtrue : qfalse;
+}
+
+/*
+==================
 CL_XRUpdateMuzzle
 
 VR: where the weapon's barrel really is.  The game (cgame) knows it exactly: the weapon model's flash tag.  It writes
@@ -1781,8 +1798,12 @@ static void CL_XRHandGestures( const usercmd_t *cmd ) {
 		dropOffAt = now + 150;
 	}
 	if ( ( ev & XR_EVT_RELOAD ) && cl.snap.ps.stats[STAT_HEALTH] > 0 ) {
-		Cbuf_AddText( "+reload\n" );
-		reloadOffAt = now + 150;
+		if ( CL_XRServerInstantReload() ) {
+			CL_AddReliableCommand( "vrreload", qfalse );		// the magazine is in: the server fills the weapon at once
+		} else {
+			Cbuf_AddText( "+reload\n" );						// an older server: the normal reload
+			reloadOffAt = now + 150;
+		}
 	}
 
 	// a grenade let go

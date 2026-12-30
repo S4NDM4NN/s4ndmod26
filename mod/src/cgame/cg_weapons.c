@@ -1858,6 +1858,62 @@ static qboolean CG_VRHeld( void ) {
 }
 
 
+
+/*
+==============
+CG_VRFitModel
+
+Size a model for the overlay: scaled so its longest side is "length" game units, and either left with its own forward
+axis along the pose angles (weapons: the muzzle is forward), or stood on its longest side (pouch items, magazines).
+==============
+*/
+static void CG_VRFitModel( refEntity_t *re, float length, float headYaw, float pitch, float yawOfs, qboolean standUp ) {
+	vec3_t mins, maxs, ext, ang;
+	float longest, f, c, s;
+	int a, longAxis = 0;
+
+	trap_R_ModelBounds( re->hModel, mins, maxs );
+	VectorSubtract( maxs, mins, ext );
+	longest = ext[0];
+	for ( a = 1; a < 3; a++ ) {
+		if ( ext[a] > longest ) {
+			longest = ext[a];
+			longAxis = a;
+		}
+	}
+	f = ( longest > 0.1f ) ? length / longest : 1.0f;
+
+	if ( standUp ) {
+		float fx = cos( DEG2RAD( headYaw ) ), fy = sin( DEG2RAD( headYaw ) );
+		vec3_t fwd, left, up;
+
+		VectorSet( fwd, fx, fy, 0 );
+		VectorSet( left, -fy, fx, 0 );
+		VectorSet( up, 0, 0, 1 );
+		if ( longAxis == 0 ) {		// X is the long side: it goes up
+			VectorCopy( up, re->axis[0] );
+			VectorCopy( left, re->axis[1] );
+			VectorScale( fwd, -1, re->axis[2] );
+		} else if ( longAxis == 1 ) {
+			VectorCopy( fwd, re->axis[0] );
+			VectorCopy( up, re->axis[1] );
+			VectorScale( left, -1, re->axis[2] );
+		} else {
+			VectorCopy( fwd, re->axis[0] );
+			VectorCopy( left, re->axis[1] );
+			VectorCopy( up, re->axis[2] );
+		}
+	} else {
+		VectorSet( ang, pitch, headYaw + yawOfs, 0 );
+		AnglesToAxis( ang, re->axis );
+	}
+	( void )c; ( void )s;
+	for ( a = 0; a < 3; a++ ) {
+		VectorScale( re->axis[a], f, re->axis[a] );
+	}
+	re->nonNormalizedAxes = qtrue;
+}
+
 /*
 ==============
 CG_VRAddOverlay
@@ -1868,14 +1924,14 @@ glow that wakes up as the right hand comes close and turns green when it is insi
 ==============
 */
 void CG_VRAddOverlay( void ) {
-	static const struct { float pitch, yaw, scale; } pose[7] = {
+	static const struct { float pitch, yaw, length; } pose[7] = {
 		{ 0, 0, 0 },
-		{ 0, 180, 0.9f },		// 1 knife: lying across, point back
-		{ 80, 0, 0.8f },		// 2 pistol: muzzle down
-		{ -70, 0, 0.55f },		// 3 primary: slung over the shoulder, muzzle up
-		{ -90, 0, 1.0f },		// 4 grenade
-		{ -90, 0, 1.0f },		// 5 syringe, pliers, smoke
-		{ -90, 0, 1.0f },		// 6 dynamite, medkit, ammo
+		{ 0, 180, 8 },			// 1 knife: lying across, point back
+		{ 80, 0, 9 },			// 2 pistol: muzzle down
+		{ -70, 0, 30 },			// 3 primary: slung over the shoulder, muzzle up
+		{ 0, 0, 4 },			// 4 grenade: stood on its long side
+		{ 0, 0, 6 },			// 5 syringe, pliers, smoke
+		{ 0, 0, 6 },			// 6 dynamite, medkit, ammo
 	};
 	char buf[512];
 	const char *p = buf;
@@ -1920,8 +1976,6 @@ void CG_VRAddOverlay( void ) {
 	// a magazine taken from the pouch, carried in the left hand until it is in the weapon
 	if ( state == 3 ) {
 		static qhandle_t magModel;
-		vec3_t ang;
-		int a;
 
 		if ( !magModel ) {
 			magModel = trap_R_RegisterModel( "models/powerups/ammo/am9mm_s.md3" );
@@ -1931,12 +1985,7 @@ void CG_VRAddOverlay( void ) {
 			re.hModel = magModel;
 			VectorSet( re.origin, v[1], v[2], v[3] );
 			VectorCopy( re.origin, re.oldorigin );
-			VectorSet( ang, 0, v[0], 0 );
-			AnglesToAxis( ang, re.axis );
-			for ( a = 0; a < 3; a++ ) {
-				VectorScale( re.axis[a], 0.7f, re.axis[a] );
-			}
-			re.nonNormalizedAxes = qtrue;
+			CG_VRFitModel( &re, 6.0f, v[0], 0, 0, qtrue );		// the long side up, feed end toward the weapon
 			trap_R_AddRefEntityToScene( &re );
 		}
 	}
@@ -1974,22 +2023,11 @@ void CG_VRAddOverlay( void ) {
 		if ( w ) {
 			CG_RegisterWeapon( w );
 			if ( cg_weapons[w].weaponModel[W_TP_MODEL] ) {
-				vec3_t ang;
-				float s = pose[bank].scale;
-				int a;
-
 				memset( &re, 0, sizeof( re ) );
 				re.hModel = cg_weapons[w].weaponModel[W_TP_MODEL];
 				VectorCopy( o, re.origin );
 				VectorCopy( o, re.oldorigin );
-				ang[PITCH] = pose[bank].pitch;
-				ang[YAW] = v[0] + pose[bank].yaw;
-				ang[ROLL] = 0;
-				AnglesToAxis( ang, re.axis );
-				for ( a = 0; a < 3; a++ ) {
-					VectorScale( re.axis[a], s, re.axis[a] );
-				}
-				re.nonNormalizedAxes = qtrue;
+				CG_VRFitModel( &re, pose[bank].length, v[0], pose[bank].pitch, pose[bank].yaw, bank >= 4 ? qtrue : qfalse );
 				trap_R_AddRefEntityToScene( &re );
 			}
 		}

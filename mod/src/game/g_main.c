@@ -227,6 +227,7 @@ vmCvar_t sv_screenshake;
 // Gordon
 vmCvar_t g_antilag;
 vmCvar_t g_vrMuzzle;
+vmCvar_t g_vrInstantReload;
 vmCvar_t g_maxUnlag;
 
 vmCvar_t mod_version;
@@ -340,6 +341,7 @@ cvarTable_t gameCvarTable[] = {
 	{ &mod_url,                     "mod_url",                      "s4ndmod.com",          CVAR_SERVERINFO | CVAR_ROM,                         0,          qfalse },
 	{ &url,                         "URL",                          "",                     CVAR_SERVERINFO | CVAR_ARCHIVE,                     0,          qfalse },
 	{ &g_vrMuzzle,                  "g_vrMuzzle",                   "1",                    CVAR_SERVERINFO,                                    0,          qfalse },
+	{ &g_vrInstantReload,           "g_vrInstantReload",            "1",                    CVAR_SERVERINFO,                                    0,          qfalse },
 	{ &g_antilag,                   "g_antilag",                    "1",                    0,													0,          qfalse },
 	{ &g_maxUnlag,                  "g_maxUnlag",                   "150",                  0,												0,          qfalse },
 	{ &g_dbgRevive,                 "g_dbgRevive",                  "0",                    0,                                                  0,          qfalse },

@@ -1935,6 +1935,54 @@ void G_VRThrow_Command( gentity_t *ent ) {
 
 /*
 ===============
+G_VRReload_Command
+
+"vrreload": a VR player pushed a magazine into the weapon (the hand gesture, not a key).  The weapon is filled at once, from
+the reserve, with no reload animation or wait.  Not while it is already reloading or being changed.  g_vrInstantReload 0
+turns it off: the client then uses the normal reload.
+===============
+*/
+static void G_VRReloadWeapon( gclient_t *cl, int weapon ) {
+	int reserve = cl->ps.ammo[BG_FindAmmoForWeapon( weapon )];
+	int inClip = cl->ps.ammoclip[BG_FindClipForWeapon( weapon )];
+	int move = ammoTable[weapon].maxclip - inClip;
+
+	if ( reserve < move ) {
+		move = reserve;
+	}
+	if ( move > 0 ) {
+		cl->ps.ammo[BG_FindAmmoForWeapon( weapon )] -= move;
+		cl->ps.ammoclip[BG_FindClipForWeapon( weapon )] += move;
+	}
+	if ( weapon == WP_AKIMBO ) {    // both pistols
+		G_VRReloadWeapon( cl, WP_COLT );
+	}
+}
+
+void G_VRReload_Command( gentity_t *ent ) {
+	gclient_t *cl = ent->client;
+	int weapon, before;
+
+	if ( !g_vrInstantReload.integer || !cl || cl->ps.stats[STAT_HEALTH] <= 0 || ( ent->r.svFlags & SVF_BOT ) ||
+		 ( cl->ps.pm_flags & PMF_LIMBO ) || cl->sess.sessionTeam == TEAM_SPECTATOR ) {
+		return;
+	}
+	weapon = cl->ps.weapon;
+	if ( weapon <= 0 || weapon >= WP_NUM_WEAPONS || !ammoTable[weapon].maxclip ) {
+		return;
+	}
+	if ( cl->ps.weaponstate != WEAPON_READY && cl->ps.weaponstate != WEAPON_FIRING ) {
+		return;     // reloading already, or the weapon is being raised or put away
+	}
+	before = cl->ps.ammoclip[BG_FindClipForWeapon( weapon )];
+	G_VRReloadWeapon( cl, weapon );
+	if ( cl->ps.ammoclip[BG_FindClipForWeapon( weapon )] != before ) {
+		G_AddEvent( ent, EV_FILL_CLIP, 0 );     // the clip-in sound
+	}
+}
+
+/*
+===============
 G_VRThrowVelocity
 
 The velocity for a grenade a VR player is letting go of: the hand's own velocity plus the player's, if the client sent

@@ -2247,7 +2247,38 @@ static void CG_VRLens( const vec3_t c, const vec3_t rt, const vec3_t up, const v
 	}
 
 	if ( aspect > 1.0f ) {
-		return;			// the binoculars have no cross
+		// the binoculars' reticle, as in the 2D game: a fine black cross with a gap in the middle, and ticks along the arms
+		static const byte ink[4] = { 0, 0, 0, 255 };
+		vec3_t q[4], mid;
+		float half = 0.018f * radius, gap = 0.12f * radius, w = radius * aspect * 0.92f, hgt = radius * 0.92f;
+		int k, sgn;
+
+		VectorMA( c, 0.12f, toEye, mid );
+		for ( sgn = -1; sgn <= 1; sgn += 2 ) {
+			// horizontal arm
+			VectorMA( mid, sgn * gap, rt, q[0] ); VectorMA( q[0], half, up, q[0] );
+			VectorMA( mid, sgn * w, rt, q[1] );   VectorMA( q[1], half, up, q[1] );
+			VectorMA( mid, sgn * w, rt, q[2] );   VectorMA( q[2], -half, up, q[2] );
+			VectorMA( mid, sgn * gap, rt, q[3] ); VectorMA( q[3], -half, up, q[3] );
+			CG_VRFlat( 4, q, ink );
+			// vertical arm
+			VectorMA( mid, sgn * gap, up, q[0] ); VectorMA( q[0], half, rt, q[0] );
+			VectorMA( mid, sgn * hgt, up, q[1] );  VectorMA( q[1], half, rt, q[1] );
+			VectorMA( mid, sgn * hgt, up, q[2] );  VectorMA( q[2], -half, rt, q[2] );
+			VectorMA( mid, sgn * gap, up, q[3] ); VectorMA( q[3], -half, rt, q[3] );
+			CG_VRFlat( 4, q, ink );
+			// ticks along the horizontal arm
+			for ( k = 1; k <= 4; k++ ) {
+				float at = sgn * ( gap + ( w - gap ) * k / 5.0f );
+
+				VectorMA( mid, at - half, rt, q[0] ); VectorMA( q[0], 3.0f * half + 0.01f * radius, up, q[0] );
+				VectorMA( mid, at + half, rt, q[1] ); VectorMA( q[1], 3.0f * half + 0.01f * radius, up, q[1] );
+				VectorMA( mid, at + half, rt, q[2] ); VectorMA( q[2], -3.0f * half - 0.01f * radius, up, q[2] );
+				VectorMA( mid, at - half, rt, q[3] ); VectorMA( q[3], -3.0f * half - 0.01f * radius, up, q[3] );
+				CG_VRFlat( 4, q, ink );
+			}
+		}
+		return;
 	}
 	// the cross, a hair in front of the glass
 	VectorMA( c, 0.12f, toEye, c2 );
@@ -2611,7 +2642,9 @@ void CG_VRAddOverlay( void ) {
 	} else {
 		re.shaderRGBA[1] = 150; re.shaderRGBA[2] = 255;
 	}
-	trap_R_AddRefEntityToScene( &re );
+	if ( (int)v[21] != 1 ) {		// (not while the binoculars are up in that hand: the glow would be in the way)
+		trap_R_AddRefEntityToScene( &re );
+	}
 
 	memset( &re, 0, sizeof( re ) );
 	re.reType = RT_SPRITE;

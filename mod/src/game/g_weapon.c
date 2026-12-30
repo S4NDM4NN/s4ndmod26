@@ -1971,11 +1971,16 @@ void G_VRReload_Command( gentity_t *ent ) {
 	if ( weapon <= 0 || weapon >= WP_NUM_WEAPONS || !ammoTable[weapon].maxclip ) {
 		return;
 	}
-	if ( cl->ps.weaponstate != WEAPON_READY && cl->ps.weaponstate != WEAPON_FIRING ) {
-		return;     // reloading already, or the weapon is being raised or put away
+	if ( cl->ps.weaponstate != WEAPON_READY && cl->ps.weaponstate != WEAPON_FIRING && cl->ps.weaponstate != WEAPON_RELOADING ) {
+		return;     // the weapon is being raised or put away
 	}
 	before = cl->ps.ammoclip[BG_FindClipForWeapon( weapon )];
 	G_VRReloadWeapon( cl, weapon );
+	if ( cl->ps.weaponstate == WEAPON_RELOADING ) {		// a reload already under way (the button): the magazine ends it
+		cl->ps.weaponstate = WEAPON_READY;
+		cl->ps.weaponTime = 0;
+		cl->ps.weaponDelay = 0;
+	}
 	if ( cl->ps.ammoclip[BG_FindClipForWeapon( weapon )] != before ) {
 		G_AddEvent( ent, EV_FILL_CLIP, 0 );     // the clip-in sound
 	}

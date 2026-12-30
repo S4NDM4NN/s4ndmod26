@@ -1287,6 +1287,11 @@ void ClientUserinfoChanged( int clientNum ) {
 			client->pers.autoActivate = PICKUP_TOUCH;
 		}
 
+		// a VR player reloads by hand
+		s = Info_ValueForKey( userinfo, "cg_vrManualReload" );
+		client->pers.bVRManualReloadAux = atoi( s ) ? qtrue : qfalse;
+		client->pmext.bVRManualReload = client->pers.bVRManualReloadAux;
+
 		// check the auto reload setting
 		s = Info_ValueForKey( userinfo, "cg_autoReload" );
 		if ( atoi( s ) ) {
@@ -1905,6 +1910,7 @@ void ClientSpawn( gentity_t *ent, qboolean revived ) {
 	// TTimo
 	// retrieve from the persistant storage (we use this in pmoveExt_t beause we need it in bg_*)
 	client->pmext.bAutoReload = client->pers.bAutoReloadAux;
+	client->pmext.bVRManualReload = client->pers.bVRManualReloadAux;
 	// done
 
 	client->ps.clientNum = index;

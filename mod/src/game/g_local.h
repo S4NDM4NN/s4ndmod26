@@ -494,6 +494,7 @@ typedef struct {
 
 	qboolean teamInfo;              // send team overlay updates?
 
+	qboolean bVRManualReloadAux; // the same for pmoveExt_t::bVRManualReload
 	qboolean bAutoReloadAux; // TTimo - auxiliary storage for pmoveExt_t::bAutoReload, to achieve persistance
 
 	int kills;                  //stats

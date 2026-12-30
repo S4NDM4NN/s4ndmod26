@@ -1681,6 +1681,10 @@ one-handed.  Numbers are the game's weapon numbers (bg_public.h).
 static void CL_XRUpdateHolding( void ) {
 	qboolean two = qfalse;
 
+	if ( XR_Active() ) {
+		Cvar_Set( "cg_vrManualReload", "1" );	// the server then never starts a reload for this player: the magazine is the reload
+	}
+
 	if ( XR_Active() && cl.snap.valid && !CL_XRFlat() && cl.snap.ps.pm_type == PM_NORMAL && cl.snap.ps.stats[STAT_HEALTH] > 0 ) {
 		switch ( cl.snap.ps.weapon ) {
 		case 3:  case 4:  case 5:  case 7:  case 8:  case 9:	// MP40, Mauser, FG42, Panzerfaust, Venom, Flamethrower

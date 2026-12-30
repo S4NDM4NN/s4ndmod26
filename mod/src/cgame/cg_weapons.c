@@ -1850,7 +1850,7 @@ CG_VRHeld
 VR (the engine sets vr_active): the weapon is held in the player's hand, drawn without the first-person arms.
 ==============
 */
-static qboolean CG_VRHeld( void ) {
+qboolean CG_VRHeld( void ) {
 	char vr[8];
 
 	trap_Cvar_VariableStringBuffer( "vr_active", vr, sizeof( vr ) );
@@ -4135,7 +4135,7 @@ void CG_OutOfAmmoChange( void ) {
 // jpw
 
 	// never switch weapon if auto-reload is disabled
-	if ( !cg.pmext.bAutoReload && IS_AUTORELOAD_WEAPON( cg.weaponSelect ) ) {
+	if ( ( cg.pmext.bVRManualReload || !cg.pmext.bAutoReload ) && ( cg.pmext.bVRManualReload || IS_AUTORELOAD_WEAPON( cg.weaponSelect ) ) ) {
 		return;
 	}
 

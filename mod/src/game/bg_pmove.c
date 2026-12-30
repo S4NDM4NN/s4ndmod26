@@ -1994,7 +1994,7 @@ void PM_CheckForReload( int weapon ) {
 		break;
 	}
 
-	autoreload = pm->pmext->bAutoReload || !IS_AUTORELOAD_WEAPON( weapon );
+	autoreload = !pm->pmext->bVRManualReload && ( pm->pmext->bAutoReload || !IS_AUTORELOAD_WEAPON( weapon ) );
 
 	// in auto reload mode, clip is empty, but you have reserves.
 	if (    autoreload && !( pm->ps->ammoclip[BG_FindClipForWeapon( weapon )] ) &&  // clip is empty...
@@ -2750,7 +2750,7 @@ static void PM_Weapon( void ) {
 			reloading = (qboolean)( ammoNeeded <= pm->ps->ammo[ BG_FindAmmoForWeapon( pm->ps->weapon )] );
 
 			// if not in auto-reload mode, and reload was not explicitely requested, just play the 'out of ammo' sound
-			if ( !pm->pmext->bAutoReload && IS_AUTORELOAD_WEAPON( pm->ps->weapon ) && !( pm->cmd.wbuttons & WBUTTON_RELOAD ) ) {
+			if ( ( pm->pmext->bVRManualReload || ( !pm->pmext->bAutoReload && IS_AUTORELOAD_WEAPON( pm->ps->weapon ) ) ) && !( pm->cmd.wbuttons & WBUTTON_RELOAD ) ) {
 				reloading = qfalse;
 			}
 

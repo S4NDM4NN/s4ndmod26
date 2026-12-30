@@ -236,6 +236,7 @@ typedef enum {
 
 typedef struct {
 	qboolean bAutoReload; // do we predict autoreload of weapons
+	qboolean bVRManualReload; // a VR player reloads by hand: no weapon starts a reload by itself
 	int blockCenterViewTime; // don't let centerview happen for a little while
 
 	// Arnout: MG42 aiming

@@ -589,6 +589,8 @@ void CG_UpdateCvars( void ) {
 		CG_ForceModelChange();
 	}
 
+	cg.pmext.bVRManualReload = CG_VRHeld();		// VR: a magazine pushed in is the reload, nothing reloads by itself
+
 	if ( autoReloadModificationCount != cg_autoReload.modificationCount ) {
 		if ( cg_autoReload.integer ) {
 			cg.pmext.bAutoReload = qtrue;

@@ -2584,6 +2584,8 @@ void CL_InitInput( void ) {
 	// Controls menu; the Android controls (cl_touch.c) and the browser's (wasm/shell.html) both read them.
 	Cvar_Get( "cl_touchScale", "1", CVAR_ARCHIVE );
 	Cvar_Get( "cl_touchAlpha", "1", CVAR_ARCHIVE );
+	// where the button groups sit and how big each is ("dx dy size" for the right-thumb, left-thumb and top-row groups; cl_touch.c)
+	Cvar_Get( "cl_touchLayout", "0 0 1 0 0 1 0 0 1", CVAR_ARCHIVE );
 
 	// on-screen readout of raw SDL joystick/gamecontroller state vs. the
 	// engine's own K_PAD0_* key state - see SCR_DrawGamepadDebugOverlay.

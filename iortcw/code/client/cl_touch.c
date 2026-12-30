@@ -64,6 +64,39 @@ static float lyW, lyH, lyDp;            // screen size, pixels per CSS-like dp
 static float lyBase, lyBtn;
 static float btnX[TB_COUNT], btnY[TB_COUNT], btnR[TB_COUNT];
 static float idleBaseX, idleBaseY;
+
+// Button groups: the right thumb's, the left thumb's, the top menu row.  The player can move each one and size it on its own
+// (the layout editor below); the setting is the cvar cl_touchLayout: "dx dy size" for each group in that order, dx/dy as a
+// share of the screen's width/height from where the group sits by default, size a multiplier on top of cl_touchScale.
+enum { GR_RIGHT, GR_LEFT, GR_TOP, GR_COUNT };
+static float grDx[GR_COUNT], grDy[GR_COUNT], grS[GR_COUNT];         // as laid out this frame (offsets after the on-screen clamp)
+static float grBox[GR_COUNT][4];                                    // each group's bounds on screen: x0 y0 x1 y1
+#define GR_DEFAULT "0 0 1 0 0 1 0 0 1"
+static float TouchClamp( float lo, float v, float hi );
+#define TouchClampF TouchClamp
+
+static int TouchGroupOf( int i ) {
+	switch ( i ) {
+	case TB_JUMP: case TB_CROUCH: case TB_RELOAD: case TB_NEXT: case TB_PREV: case TB_DROP:
+		return GR_RIGHT;
+	case TB_LEANL: case TB_LEANR: case TB_USE: case TB_SCOPE: case TB_BINOC:
+		return GR_LEFT;
+	default:
+		return GR_TOP;
+	}
+}
+
+static void TouchLayoutLoad( void ) {
+	float v[9];
+	int i, n = sscanf( Cvar_VariableString( "cl_touchLayout" ), "%f %f %f %f %f %f %f %f %f",
+		&v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7], &v[8] );
+
+	for ( i = 0; i < GR_COUNT; i++ ) {
+		grDx[i] = n == 9 ? TouchClampF( -1.0f, v[i * 3], 1.0f ) : 0.0f;
+		grDy[i] = n == 9 ? TouchClampF( -1.0f, v[i * 3 + 1], 1.0f ) : 0.0f;
+		grS[i]  = n == 9 ? TouchClampF( 0.6f, v[i * 3 + 2], 1.4f ) : 1.0f;
+	}
+}
 static float touchAlpha = 1.0f;         // cl_touchAlpha: opacity of everything drawn
 
 static qboolean btnDown[TB_COUNT];
@@ -88,6 +121,10 @@ static qboolean aaTuned;
 
 // Scope and Binoc only exist when they would do something: a soldier holding the Mauser (weapalt flips it in and
 // out of its scope), a lieutenant with binoculars (hold to look through them).
+static float TouchClamp( float lo, float v, float hi ) {
+	return v < lo ? lo : ( v > hi ? hi : v );
+}
+
 static qboolean TouchBtnVisible( int i ) {
 	const playerState_t *ps;
 
@@ -104,9 +141,6 @@ static qboolean TouchBtnVisible( int i ) {
 	return ps->stats[STAT_PLAYER_CLASS] == PC_LT && ( ps->stats[STAT_KEYS] & ( 1 << INV_BINOCS ) );
 }
 
-static float TouchClamp( float lo, float v, float hi ) {
-	return v < lo ? lo : ( v > hi ? hi : v );
-}
 
 static void TouchLayout( void ) {
 	float v, vcss, sm, b, scale;
@@ -120,10 +154,11 @@ static void TouchLayout( void ) {
 	}
 	v = ( lyW < lyH ? lyW : lyH ) / 100.0f;             // 1 vmin in pixels
 	vcss = v / lyDp;
-	// cl_touchScale (Touch Controls menu) resizes the buttons and the stick; their positions stay where they are
-	scale = TouchClamp( 0.5f, Cvar_VariableValue( "cl_touchScale" ), 1.5f );
-	lyBtn  = TouchClamp( 52.0f, 15.0f * vcss, 72.0f ) * lyDp * scale;
-	lyBase = TouchClamp( 110.0f, 30.0f * vcss, 170.0f ) * lyDp * scale;
+	// cl_touchScale (touch settings panel) resizes the buttons and the stick, and the groups of buttons move toward their
+	// screen corner as they shrink (see the end of this function), so smaller controls sit closer together
+	scale = TouchClamp( 0.5f, Cvar_VariableValue( "cl_touchScale" ), 1.25f );
+	lyBtn  = TouchClamp( 52.0f, 15.0f * vcss, 72.0f ) * lyDp;      // the unscaled layout is laid out first
+	lyBase = TouchClamp( 110.0f, 30.0f * vcss, 170.0f ) * lyDp;
 	b  = lyBtn;
 	sm = lyBtn * 0.8f;
 
@@ -149,6 +184,59 @@ static void TouchLayout( void ) {
 
 	idleBaseX = 22 * v;
 	idleBaseY = lyH - 36 * v;
+
+	// Groups: each cluster of buttons shrinks about its own screen corner (thumbs rest in the corners), so with a smaller size
+	// the buttons are smaller AND closer together.  The player's own offset and size for the group (cl_touchLayout) come on
+	// top; the group as a whole is kept on screen.
+	{
+		int g, i;
+
+		TouchLayoutLoad();
+		for ( g = 0; g < GR_COUNT; g++ ) {
+			float ax = ( g == GR_RIGHT ) ? lyW : 0.0f, ay = ( g == GR_TOP ) ? 0.0f : lyH;
+			float k = scale * grS[g], x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f, ox, oy, sx = 0.0f, sy = 0.0f, sr = 0.0f;
+
+			for ( i = 0; i < TB_COUNT; i++ ) {
+				if ( TouchGroupOf( i ) != g ) {
+					continue;
+				}
+				btnX[i] = ax + ( btnX[i] - ax ) * k;
+				btnY[i] = ay + ( btnY[i] - ay ) * k;
+				btnR[i] *= k;
+				if ( btnX[i] - btnR[i] < x0 ) x0 = btnX[i] - btnR[i];
+				if ( btnY[i] - btnR[i] < y0 ) y0 = btnY[i] - btnR[i];
+				if ( btnX[i] + btnR[i] > x1 ) x1 = btnX[i] + btnR[i];
+				if ( btnY[i] + btnR[i] > y1 ) y1 = btnY[i] + btnR[i];
+			}
+			if ( g == GR_LEFT ) {
+				// the move stick's resting circle is part of the left thumb's group: it shrinks and moves with it
+				sr = lyBase * 0.5f * k;
+				sx = ax + ( idleBaseX - ax ) * k;
+				sy = ay + ( idleBaseY - ay ) * k;
+				if ( sx - sr < x0 ) x0 = sx - sr;
+				if ( sy - sr < y0 ) y0 = sy - sr;
+				if ( sx + sr > x1 ) x1 = sx + sr;
+				if ( sy + sr > y1 ) y1 = sy + sr;
+			}
+			ox = TouchClamp( -x0, grDx[g] * lyW, lyW - x1 );
+			oy = TouchClamp( -y0, grDy[g] * lyH, lyH - y1 );
+			for ( i = 0; i < TB_COUNT; i++ ) {
+				if ( TouchGroupOf( i ) == g ) {
+					btnX[i] += ox;
+					btnY[i] += oy;
+				}
+			}
+			if ( g == GR_LEFT ) {
+				idleBaseX = sx + ox;
+				idleBaseY = sy + oy;
+				lyBase *= k;
+			}
+			grDx[g] = ox / lyW;                 // what the clamp left: the editor moves from here
+			grDy[g] = oy / lyH;
+			grBox[g][0] = x0 + ox; grBox[g][1] = y0 + oy; grBox[g][2] = x1 + ox; grBox[g][3] = y1 + oy;
+		}
+		lyBtn  *= scale;
+	}
 }
 
 static void TouchCmd( const char *text ) {
@@ -323,7 +411,7 @@ static const struct {
 	qboolean percent;
 } psDefs[PS_COUNT] = {
 	{ "Look sensitivity", "cl_touchLookSens", 0.05f, 0.6f, 0.2f, 0.01f, qfalse },
-	{ "Button size",      "cl_touchScale",    0.5f,  1.5f, 1.0f, 0.05f, qtrue  },
+	{ "Button size",      "cl_touchScale",    0.5f,  1.25f, 1.0f, 0.05f, qtrue  },
 	{ "Button opacity",   "cl_touchAlpha",    0.3f,  1.0f, 1.0f, 0.05f, qtrue  },
 };
 
@@ -331,10 +419,12 @@ static qboolean panelOpen;
 static int panelFinger = -1, panelDrag = -1;
 static float pnX, pnY, pnW, pnH;                                    // the panel
 static float pnTrX0, pnTrX1, pnRowY[PS_COUNT], pnRowH, pnBtn;       // slider tracks, row geometry, -/+ button size
-static float pnResetX, pnDoneX, pnBtnY, pnBtnW, pnBtnH;             // the two buttons at the bottom
+static float pnResetX, pnEditX, pnDoneX, pnBtnY, pnBtnW, pnBtnH;    // the three buttons at the bottom
+static qboolean editOpen;                                           // the layout editor (below) is up
+static void TouchEditOpen( void );
 
 qboolean CL_TouchPanelOpen( void ) {
-	return panelOpen;
+	return panelOpen || editOpen;
 }
 
 static void TouchPanelLayout( void ) {
@@ -356,10 +446,11 @@ static void TouchPanelLayout( void ) {
 	}
 	pnTrX0 = pnX + 14.0f * d + pnBtn + 8.0f * d + 15.0f * d;           // inset by the thumb's radius
 	pnTrX1 = pnX + pnW - 14.0f * d - pnBtn - 8.0f * d - 15.0f * d;
-	pnBtnW = ( pnW - 14.0f * d * 3.0f ) * 0.5f;
+	pnBtnW = ( pnW - 14.0f * d * 4.0f ) / 3.0f;
 	pnBtnH = 38.0f * d;
 	pnBtnY = pnY + pnH - 10.0f * d - pnBtnH;
 	pnResetX = pnX + 14.0f * d;
+	pnEditX = pnResetX + pnBtnW + 14.0f * d;
 	pnDoneX = pnX + pnW - 14.0f * d - pnBtnW;
 }
 
@@ -379,10 +470,11 @@ static qboolean InRect( float x, float y, float rx, float ry, float rw, float rh
 }
 
 void CL_TouchPanelClose( void ) {
-	if ( !panelOpen ) {
+	if ( !panelOpen && !editOpen ) {
 		return;
 	}
 	panelOpen = qfalse;
+	editOpen = qfalse;
 	panelFinger = panelDrag = -1;
 	Cvar_Set( "cl_touchPanelOpen", "0" );
 }
@@ -396,7 +488,7 @@ is wanted on screen); from the main menu it stays underneath.
 ===============
 */
 void CL_TouchSettings_f( void ) {
-	if ( panelOpen ) {
+	if ( panelOpen || editOpen ) {
 		return;
 	}
 	if ( clc.state == CA_ACTIVE && uivm && ( Key_GetCatcher() & KEYCATCH_UI ) ) {
@@ -441,6 +533,9 @@ static void TouchPanelEvent( int type, int id, float x, float y ) {
 			for ( i = 0; i < PS_COUNT; i++ ) {
 				PanelSet( i, psDefs[i].def );
 			}
+			Cvar_Set( "cl_touchLayout", GR_DEFAULT );
+		} else if ( InRect( x, y, pnEditX, pnBtnY, pnBtnW, pnBtnH ) ) {
+			TouchEditOpen();
 		} else if ( InRect( x, y, pnDoneX, pnBtnY, pnBtnW, pnBtnH ) ) {
 			CL_TouchPanelClose();
 		}
@@ -465,7 +560,7 @@ static void TouchRect( float x, float y, float w, float h, const vec4_t color ) 
 
 static void TouchPanelDraw( void ) {
 	static const vec4_t bg = { 0, 0, 0, 0.90f }, edge = { 1, 1, 1, 0.35f }, white = { 1, 1, 1, 0.95f }, dim = { 1, 1, 1, 0.55f },
-		track = { 1, 1, 1, 0.25f }, fill = { 1, 0.78f, 0.31f, 0.9f }, btn = { 0.38f, 0.5f, 0.75f, 0.75f }, shade = { 0, 0, 0, 0.45f };
+		track = { 1, 1, 1, 0.25f }, fill = { 1, 0.78f, 0.31f, 0.9f }, btn = { 0.38f, 0.5f, 0.75f, 0.75f };
 	float d = lyDp, cw = 7.0f * d, savedAlpha = touchAlpha;
 	int i;
 
@@ -473,9 +568,6 @@ static void TouchPanelDraw( void ) {
 	TouchPanelLayout();
 	touchAlpha = 1.0f;                                    // the panel itself ignores the opacity setting
 
-	if ( clc.state != CA_ACTIVE ) {                       // no game behind it: dim the menu
-		TouchRect( 0, 0, lyW, lyH, shade );
-	}
 	TouchRect( pnX - 2.0f, pnY - 2.0f, pnW + 4.0f, pnH + 4.0f, edge );
 	TouchRect( pnX, pnY, pnW, pnH, bg );
 	re.SetColor( white );
@@ -515,10 +607,176 @@ static void TouchPanelDraw( void ) {
 	}
 
 	TouchRect( pnResetX, pnBtnY, pnBtnW, pnBtnH, btn );
+	TouchRect( pnEditX, pnBtnY, pnBtnW, pnBtnH, btn );
 	TouchRect( pnDoneX, pnBtnY, pnBtnW, pnBtnH, btn );
 	re.SetColor( white );
-	TouchText( pnResetX + pnBtnW * 0.5f, pnBtnY + pnBtnH * 0.5f, cw * 1.15f, "Reset" );
-	TouchText( pnDoneX + pnBtnW * 0.5f, pnBtnY + pnBtnH * 0.5f, cw * 1.15f, "Done" );
+	TouchText( pnResetX + pnBtnW * 0.5f, pnBtnY + pnBtnH * 0.5f, cw * 1.05f, "Reset" );
+	TouchText( pnEditX + pnBtnW * 0.5f, pnBtnY + pnBtnH * 0.5f, cw * 0.95f, "Edit layout" );
+	TouchText( pnDoneX + pnBtnW * 0.5f, pnBtnY + pnBtnH * 0.5f, cw * 1.05f, "Done" );
+	re.SetColor( NULL );
+	touchAlpha = savedAlpha;
+}
+
+
+/* ---- the layout editor ----
+Opened by the panel's Edit layout button.  The three button groups get an outline: drag one to move it, tap it and use - / + in
+the bar at the top to size it.  Reset puts every group back, Done returns to the panel.  The result is cl_touchLayout.
+*/
+static int editSel = -1, editFinger = -1;
+static float editLx, editLy;
+static float edX, edY, edW, edH, edMinusX, edPlusX, edResetX, edDoneX, edBtn, edBtnW;
+
+static void TouchEditLayout( void ) {
+	float d = lyDp;
+
+	edBtn = 38.0f * d;
+	edBtnW = 64.0f * d;
+	edW = 340.0f * d;
+	edH = 46.0f * d;
+	edX = floorf( ( lyW - edW ) * 0.5f );
+	edY = 8.0f * d;
+	edMinusX = edX + 8.0f * d;
+	edDoneX = edX + edW - 8.0f * d - edBtnW;
+	edResetX = edDoneX - 8.0f * d - edBtnW;
+	edPlusX = edResetX - 8.0f * d - edBtn;
+}
+
+static void TouchLayoutStore( void ) {
+	Cvar_Set( "cl_touchLayout", va( "%g %g %g %g %g %g %g %g %g", grDx[0], grDy[0], grS[0], grDx[1], grDy[1], grS[1], grDx[2], grDy[2], grS[2] ) );
+}
+
+static void TouchEditOpen( void ) {
+	panelOpen = qfalse;
+	editOpen = qtrue;
+	editSel = editFinger = -1;
+	panelFinger = panelDrag = -1;
+}
+
+static void TouchEditEvent( int type, int id, float x, float y ) {
+	int g, i;
+	float pad;
+
+	TouchLayout();
+	TouchEditLayout();
+	pad = 8.0f * lyDp;
+
+	if ( type == 0 ) {
+		if ( editFinger >= 0 ) {
+			return;
+		}
+		if ( InRect( x, y, edX, edY, edW, edH ) ) {                    // the bar
+			float by = edY + ( edH - edBtn ) * 0.5f;
+
+			if ( editSel >= 0 && InRect( x, y, edMinusX, by, edBtn, edBtn ) ) {
+				grS[editSel] = TouchClamp( 0.6f, floorf( ( grS[editSel] - 0.1f ) * 10.0f + 0.5f ) / 10.0f, 1.4f );
+				TouchLayoutStore();
+			} else if ( editSel >= 0 && InRect( x, y, edPlusX, by, edBtn, edBtn ) ) {
+				grS[editSel] = TouchClamp( 0.6f, floorf( ( grS[editSel] + 0.1f ) * 10.0f + 0.5f ) / 10.0f, 1.4f );
+				TouchLayoutStore();
+			} else if ( InRect( x, y, edResetX, by, edBtnW, edBtn ) ) {
+				Cvar_Set( "cl_touchLayout", GR_DEFAULT );
+			} else if ( InRect( x, y, edDoneX, by, edBtnW, edBtn ) ) {
+				editOpen = qfalse;
+				panelOpen = qtrue;
+				editSel = editFinger = -1;
+			}
+			return;
+		}
+		// a group: the selected one wins when outlines overlap, then the smallest
+		g = -1;
+		if ( editSel >= 0 && InRect( x, y, grBox[editSel][0] - pad, grBox[editSel][1] - pad,
+				grBox[editSel][2] - grBox[editSel][0] + 2 * pad, grBox[editSel][3] - grBox[editSel][1] + 2 * pad ) ) {
+			g = editSel;
+		} else {
+			float best = 1e18f;
+
+			for ( i = 0; i < GR_COUNT; i++ ) {
+				float area = ( grBox[i][2] - grBox[i][0] ) * ( grBox[i][3] - grBox[i][1] );
+
+				if ( InRect( x, y, grBox[i][0] - pad, grBox[i][1] - pad, grBox[i][2] - grBox[i][0] + 2 * pad, grBox[i][3] - grBox[i][1] + 2 * pad ) && area < best ) {
+					best = area;
+					g = i;
+				}
+			}
+		}
+		editSel = g;
+		if ( g >= 0 ) {
+			editFinger = id;
+			editLx = x;
+			editLy = y;
+		}
+		return;
+	}
+	if ( id != editFinger ) {
+		return;
+	}
+	if ( type == 1 && editSel >= 0 ) {
+		// grDx/grDy hold where the group sits now (after the on-screen clamp): move on from there
+		grDx[editSel] += ( x - editLx ) / lyW;
+		grDy[editSel] += ( y - editLy ) / lyH;
+		editLx = x;
+		editLy = y;
+		TouchLayoutStore();
+	}
+	if ( type == 2 ) {
+		editFinger = -1;
+	}
+}
+
+static void TouchOutline( float x0, float y0, float x1, float y1, float t, const vec4_t color ) {
+	TouchRect( x0, y0, x1 - x0, t, color );
+	TouchRect( x0, y1 - t, x1 - x0, t, color );
+	TouchRect( x0, y0, t, y1 - y0, color );
+	TouchRect( x1 - t, y0, t, y1 - y0, color );
+}
+
+static void TouchEditDraw( void ) {
+	static const vec4_t bg = { 0, 0, 0, 0.90f }, edge = { 1, 1, 1, 0.35f }, white = { 1, 1, 1, 0.95f }, dim = { 1, 1, 1, 0.55f },
+		btn = { 0.38f, 0.5f, 0.75f, 0.75f }, grey = { 0.38f, 0.5f, 0.75f, 0.3f }, gold = { 1, 0.78f, 0.31f, 0.95f }, faint = { 1, 1, 1, 0.45f },
+		veil = { 0, 0, 0, 0.55f };
+	float d = lyDp, cw = 7.0f * d, savedAlpha = touchAlpha, by, a = 7.0f * d, t = 2.0f * d;
+	int g;
+
+	TouchLayout();
+	TouchEditLayout();
+	touchAlpha = 1.0f;
+
+	for ( g = 0; g < GR_COUNT; g++ ) {
+		float pad = 6.0f * d;
+
+		TouchOutline( grBox[g][0] - pad, grBox[g][1] - pad, grBox[g][2] + pad, grBox[g][3] + pad, g == editSel ? 3.0f * d : 1.5f * d,
+			g == editSel ? gold : faint );
+	}
+
+	TouchRect( edX - 2.0f, edY - 2.0f, edW + 4.0f, edH + 4.0f, edge );
+	TouchRect( edX, edY, edW, edH, bg );
+	by = edY + ( edH - edBtn ) * 0.5f;
+	TouchRing( edMinusX + edBtn * 0.5f, by + edBtn * 0.5f, edBtn * 0.5f, dim, editSel >= 0 ? btn : grey );
+	TouchRing( edPlusX + edBtn * 0.5f, by + edBtn * 0.5f, edBtn * 0.5f, dim, editSel >= 0 ? btn : grey );
+	TouchRect( edMinusX + edBtn * 0.5f - a, by + edBtn * 0.5f - t, 2.0f * a, 2.0f * t, white );
+	TouchRect( edPlusX + edBtn * 0.5f - a, by + edBtn * 0.5f - t, 2.0f * a, 2.0f * t, white );
+	TouchRect( edPlusX + edBtn * 0.5f - t, by + edBtn * 0.5f - a, 2.0f * t, 2.0f * a, white );
+	re.SetColor( editSel >= 0 ? gold : dim );
+	{
+		const char *label = editSel >= 0 ? va( "Size %d%%", (int)( grS[editSel] * 100.0f + 0.5f ) ) : "Tap a group";
+
+		TouchText( ( edMinusX + edBtn + edPlusX ) * 0.5f, edY + edH * 0.5f, cw * 0.9f, label );
+	}
+	TouchRect( edResetX, by, edBtnW, edBtn, btn );
+	TouchRect( edDoneX, by, edBtnW, edBtn, btn );
+	re.SetColor( white );
+	TouchText( edResetX + edBtnW * 0.5f, edY + edH * 0.5f, cw * 0.95f, "Reset" );
+	TouchText( edDoneX + edBtnW * 0.5f, edY + edH * 0.5f, cw * 0.95f, "Done" );
+
+	// a hint at the bottom
+	{
+		const char *hint = "Drag a group to move it. Tap it, then - or + to resize it.";
+		float hw = strlen( hint ) * 5.0f * d;
+
+		TouchRect( ( lyW - hw ) * 0.5f - 8.0f * d, lyH - 30.0f * d, hw + 16.0f * d, 22.0f * d, veil );
+		re.SetColor( white );
+		TouchText( lyW * 0.5f, lyH - 19.0f * d, 5.0f * d, hint );
+	}
 	re.SetColor( NULL );
 	touchAlpha = savedAlpha;
 }
@@ -571,6 +829,10 @@ void CL_TouchEvent( int type, int id, float x, float y ) {
 
 	if ( panelOpen ) {
 		TouchPanelEvent( type, id, x, y );
+		return;
+	}
+	if ( editOpen ) {
+		TouchEditEvent( type, id, x, y );
 		return;
 	}
 	if ( !CL_TouchActive() ) {
@@ -789,55 +1051,17 @@ static void TouchRing( float cx, float cy, float r, const vec4_t ring, const vec
 }
 
 /*
-===============
-CL_TouchDraw
-
-Runs once a frame: does the per-frame upkeep (the tap-to-fire release, letting go when the controls
-disappear) and draws the controls while they are active.
-===============
+The stick and the buttons themselves (also the preview behind the settings panel and the layout editor).
 */
-void CL_TouchDraw( void ) {
+static void TouchDrawControls( void ) {
 	static const vec4_t ringIdle = { 1, 1, 1, 0.30f }, ringOn = { 1, 1, 1, 0.55f }, ringSprint = { 1, 0.78f, 0.31f, 0.95f };
 	static const vec4_t fillIdle = { 0, 0, 0, 0.25f }, fillOn = { 0.38f, 0.5f, 0.75f, 0.7f };
 	static const vec4_t knobCol = { 1, 1, 1, 0.55f }, knobIdle = { 1, 1, 1, 0.28f }, textCol = { 1, 1, 1, 0.9f };
-	qboolean active = CL_TouchActive();
 	vec4_t textColA;
 	int i;
 
-	discShader = re.RegisterShaderNoMip( "gfx/s4nd/touch_disc" );
-	touchAlpha = TouchClamp( 0.3f, Cvar_VariableValue( "cl_touchAlpha" ), 1.0f );
 	Vector4Copy( textCol, textColA );
 	textColA[3] *= touchAlpha;
-	if ( fire.offAt && Sys_Milliseconds() >= fire.offAt ) {
-		fire.offAt = 0;
-		FireOff();
-	}
-	if ( active != wasActive ) {
-		wasActive = active;
-		if ( !active ) {
-			TouchReleaseAll();
-		} else {
-			TouchTuneAimAssist();
-		}
-	}
-	if ( panelOpen && !active ) {
-		// no match behind it (main menu): just the panel, over a dimmed menu
-		TouchPanelDraw();
-		return;
-	}
-	if ( !active ) {
-		// an in-game menu is up: its own button, drawn over the menu, closes it again
-		if ( TouchOverlayOn() ) {
-			TouchLayout();
-			TouchRing( btnX[TB_MENU], btnY[TB_MENU], btnR[TB_MENU], ringOn, fillOn );
-			re.SetColor( textColA );
-			TouchText( btnX[TB_MENU], btnY[TB_MENU], btnR[TB_MENU] * 2.0f * 0.8f / 5.0f, "Close" );
-			re.SetColor( NULL );
-		}
-		return;
-	}
-
-	TouchLayout();
 
 	// the move stick: faint at its home spot, bright under the thumb
 	{
@@ -861,12 +1085,90 @@ void CL_TouchDraw( void ) {
 		float maxSize = 8.0f * lyDp;
 
 		TouchRing( btnX[i], btnY[i], btnR[i], on ? ringOn : ringIdle, on ? fillOn : fillIdle );
+		if ( i == TB_SETTINGS ) {
+			// "Touch" over a gear: the touch controls' settings (not the game's)
+			float R = btnR[i], gx = btnX[i], gy = btnY[i] + R * 0.34f, gr = R * 0.30f, tsz = R * 2.0f * 0.8f / 5.0f;
+			vec4_t gc;
+			int k;
+
+			re.SetColor( textColA );
+			TouchText( btnX[i], btnY[i] - R * 0.36f, tsz > maxSize ? maxSize : tsz, "Touch" );
+			Vector4Copy( textCol, gc );
+			for ( k = 0; k < 8; k++ ) {                              // teeth
+				float a = k * ( 2.0f * M_PI / 8.0f );
+
+				TouchDisc( gx + cosf( a ) * gr * 1.05f, gy + sinf( a ) * gr * 1.05f, gr * 0.34f, gc );
+			}
+			TouchDisc( gx, gy, gr, gc );                             // body
+			TouchDisc( gx, gy, gr * 0.42f, on ? fillOn : fillIdle ); // hole
+			continue;
+		}
 		re.SetColor( textColA );
 		TouchText( btnX[i], btnY[i], size > maxSize ? maxSize : size, tbDefs[i].label );
 	}
 	re.SetColor( NULL );
+}
+
+/*
+===============
+CL_TouchDraw
+
+Runs once a frame: does the per-frame upkeep (the tap-to-fire release, letting go when the controls
+disappear) and draws the controls while they are active.
+===============
+*/
+void CL_TouchDraw( void ) {
+	static const vec4_t ringOn = { 1, 1, 1, 0.55f }, fillOn = { 0.38f, 0.5f, 0.75f, 0.7f }, textCol = { 1, 1, 1, 0.9f }, shade = { 0, 0, 0, 0.45f };
+	qboolean active = CL_TouchActive();
+	vec4_t textColA;
+
+	discShader = re.RegisterShaderNoMip( "gfx/s4nd/touch_disc" );
+	touchAlpha = TouchClamp( 0.3f, Cvar_VariableValue( "cl_touchAlpha" ), 1.0f );
+	Vector4Copy( textCol, textColA );
+	textColA[3] *= touchAlpha;
+	if ( fire.offAt && Sys_Milliseconds() >= fire.offAt ) {
+		fire.offAt = 0;
+		FireOff();
+	}
+	if ( active != wasActive ) {
+		wasActive = active;
+		if ( !active ) {
+			TouchReleaseAll();
+		} else {
+			TouchTuneAimAssist();
+		}
+	}
+	if ( ( panelOpen || editOpen ) && !active ) {
+		// no match behind it (main menu): the controls as a preview over the dimmed menu, with the panel or editor on top
+		TouchLayout();
+		TouchRect( 0, 0, lyW, lyH, shade );
+		TouchDrawControls();
+		if ( panelOpen ) {
+			TouchPanelDraw();
+		} else {
+			TouchEditDraw();
+		}
+		return;
+	}
+	if ( !active ) {
+		// an in-game menu is up: its own button, drawn over the menu, closes it again
+		if ( TouchOverlayOn() ) {
+			TouchLayout();
+			TouchRing( btnX[TB_MENU], btnY[TB_MENU], btnR[TB_MENU], ringOn, fillOn );
+			re.SetColor( textColA );
+			TouchText( btnX[TB_MENU], btnY[TB_MENU], btnR[TB_MENU] * 2.0f * 0.8f / 5.0f, "Close" );
+			re.SetColor( NULL );
+		}
+		return;
+	}
+
+	TouchLayout();
+	TouchDrawControls();
 	if ( panelOpen ) {
 		TouchPanelDraw();
+	}
+	if ( editOpen ) {
+		TouchEditDraw();
 	}
 }
 

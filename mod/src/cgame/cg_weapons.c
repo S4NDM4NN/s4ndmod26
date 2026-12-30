@@ -2158,7 +2158,7 @@ it (the world seen down the barrel, drawn by CG_VRRenderScope), and a cross of f
 renderer not ready): a dark glass.
 ==============
 */
-static void CG_VRLens( const vec3_t c, const vec3_t rt, const vec3_t up, const vec3_t toEye, float radius, qboolean live ) {
+static void CG_VRLens( const vec3_t c, const vec3_t rt, const vec3_t up, const vec3_t toEye, float radius, float aspect, qboolean live ) {
 	static const byte glass[4] = { 12, 14, 16, 255 }, line[4] = { 8, 8, 8, 255 };
 	polyVert_t v[20];
 	vec3_t pts[4], c2;
@@ -2170,10 +2170,12 @@ static void CG_VRLens( const vec3_t c, const vec3_t rt, const vec3_t up, const v
 	for ( i = 0; i < 20; i++ ) {
 		float ang = i * 2.0f * M_PI / 20.0f, x = cos( ang ), y = sin( ang );
 
-		VectorMA( c, x * radius, rt, v[i].xyz );
+		// radius is the half height; the half width is aspect times it (an oval: the binoculars).  The picture is square, so
+		// an oval shows its middle band, undistorted.
+		VectorMA( c, x * radius * aspect, rt, v[i].xyz );
 		VectorMA( v[i].xyz, y * radius, up, v[i].xyz );
 		v[i].st[0] = 0.5f + 0.5f * x;
-		v[i].st[1] = 0.5f + 0.5f * y;
+		v[i].st[1] = 0.5f + 0.5f * y / aspect;
 		v[i].modulate[0] = v[i].modulate[1] = v[i].modulate[2] = v[i].modulate[3] = 255;
 	}
 	if ( live ) {
@@ -2195,10 +2197,10 @@ static void CG_VRLens( const vec3_t c, const vec3_t rt, const vec3_t up, const v
 
 	// the cross, a hair in front of the glass
 	VectorMA( c, 0.12f, toEye, c2 );
-	VectorMA( c2, -radius, rt, pts[0] ); VectorMA( pts[0], 0.03f, up, pts[0] );
-	VectorMA( c2, radius, rt, pts[1] );  VectorMA( pts[1], 0.03f, up, pts[1] );
-	VectorMA( c2, radius, rt, pts[2] );  VectorMA( pts[2], -0.03f, up, pts[2] );
-	VectorMA( c2, -radius, rt, pts[3] ); VectorMA( pts[3], -0.03f, up, pts[3] );
+	VectorMA( c2, -radius * aspect, rt, pts[0] ); VectorMA( pts[0], 0.03f, up, pts[0] );
+	VectorMA( c2, radius * aspect, rt, pts[1] );  VectorMA( pts[1], 0.03f, up, pts[1] );
+	VectorMA( c2, radius * aspect, rt, pts[2] );  VectorMA( pts[2], -0.03f, up, pts[2] );
+	VectorMA( c2, -radius * aspect, rt, pts[3] ); VectorMA( pts[3], -0.03f, up, pts[3] );
 	CG_VRFlat( 4, pts, line );
 	VectorMA( c2, -radius, up, pts[0] ); VectorMA( pts[0], 0.03f, rt, pts[0] );
 	VectorMA( c2, radius, up, pts[1] );  VectorMA( pts[1], 0.03f, rt, pts[1] );
@@ -2312,7 +2314,7 @@ static void CG_VRScopeOnGun( const vec3_t muzzle, const vec3_t fwd, const vec3_t
 	VectorSubtract( cg.refdef.vieworg, c, d );
 	dist = VectorNormalize( d );
 	near = ( dist < 45.0f && DotProduct( d, fwd ) < -0.3f ) ? qtrue : qfalse;
-	CG_VRLens( c, rt, up, toEye, 1.45f, near );
+	CG_VRLens( c, rt, up, toEye, 1.45f, 1.0f, near );
 
 	if ( near ) {
 		float fov = CG_VRCvarFloat( "vr_scopeFov", 14.0f );
@@ -2333,13 +2335,14 @@ static void CG_VRScopeOnGun( const vec3_t muzzle, const vec3_t fwd, const vec3_t
 ==============
 CG_VRBinoculars
 
-The binoculars, up at the eyes in the left hand: a dark ring with the lens in it, and the view they look through, which points the
-way the hand does.
+The binoculars, up at the eyes in the left hand: two barrels side by side on a bridge, a dark oval housing and the view they
+look through in an oval lens (wider than tall, like the 2D game's).  They look the way the head does, whatever angle the hand is held at: the
+engine sends the head's direction in place of the hand's.
 ==============
 */
 static void CG_VRBinoculars( const vec3_t hand, const vec3_t fwdIn ) {
-	static const byte black[4] = { 16, 17, 19, 255 };
-	vec3_t fwd, rt, up, lft, c, back, ring[20], toEye, d;
+	static const byte black[4] = { 16, 17, 19, 255 }, body[4] = { 30, 32, 36, 255 }, rubber[4] = { 10, 10, 12, 255 };
+	vec3_t fwd, rt, up, lft, c, toEye, a, b, ring[24];
 	const vec3_t world = { 0, 0, 1 };
 	int i;
 
@@ -2349,27 +2352,44 @@ static void CG_VRBinoculars( const vec3_t hand, const vec3_t fwdIn ) {
 	}
 	CrossProduct( fwd, world, rt );
 	if ( VectorNormalize( rt ) < 0.1f ) {
-		return;				// pointing straight up or down
+		return;				// looking straight up or down
 	}
 	CrossProduct( rt, fwd, up );
 	VectorNegate( rt, lft );
 	VectorNegate( fwd, toEye );
 
-	VectorMA( hand, 1.5f, fwd, c );
-	VectorMA( c, 0.4f, fwd, back );
-	for ( i = 0; i < 20; i++ ) {
-		float ang = i * 2.0f * M_PI / 20.0f;
+	// the hand is at the eyepiece end: the oval lens is there and the barrels run forward from it
+	for ( i = 0; i < 2; i++ ) {
+		float side = i ? 2.4f : -2.4f;
 
-		VectorMA( back, 3.7f * cos( ang ), rt, ring[i] );
-		VectorMA( ring[i], 3.7f * sin( ang ), up, ring[i] );
+		VectorMA( hand, 2.4f, fwd, a );
+		VectorMA( a, side, rt, a );
+		VectorMA( a, 8.0f, fwd, b );
+		CG_VRTube( a, b, lft, up, 1.9f, 2.1f, body );				// barrel
+		VectorMA( a, 8.0f, fwd, a );
+		VectorMA( a, 1.2f, fwd, b );
+		CG_VRTube( a, b, lft, up, 2.3f, 2.3f, rubber );				// rim
 	}
-	CG_VRFlat( 20, ring, black );
-	VectorSubtract( cg.refdef.vieworg, c, d );
-	VectorNormalize( d );
-	CG_VRLens( c, rt, up, toEye, 2.9f, qtrue );
+	VectorMA( hand, 4.6f, fwd, a );
+	VectorMA( a, -2.4f, rt, b );
+	VectorMA( a, 2.4f, rt, a );
+	CG_VRTube( a, b, fwd, up, 0.7f, 0.7f, black );					// bridge
+
+	// the oval housing round the lens (a hair behind it) and the lens itself, at the eyepiece end
+	VectorMA( hand, 0.2f, fwd, c );
+	for ( i = 0; i < 24; i++ ) {
+		float ang = i * 2.0f * M_PI / 24.0f;
+
+		VectorMA( c, 1.5f, fwd, ring[i] );
+		VectorMA( ring[i], 5.7f * cos( ang ), rt, ring[i] );
+		VectorMA( ring[i], 3.6f * sin( ang ), up, ring[i] );
+	}
+	CG_VRFlat( 24, ring, black );
+	VectorMA( c, 1.4f, fwd, c );
+	CG_VRLens( c, rt, up, toEye, 3.2f, 1.6f, qtrue );
 
 	vrScope.active = qtrue;
-	VectorMA( c, 1.0f, fwd, vrScope.origin );
+	VectorMA( hand, 2.0f, fwd, vrScope.origin );
 	VectorCopy( fwd, vrScope.fwd );
 	VectorCopy( lft, vrScope.left );
 	VectorCopy( up, vrScope.up );

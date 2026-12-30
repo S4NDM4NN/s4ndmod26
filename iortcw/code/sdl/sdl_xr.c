@@ -1012,14 +1012,19 @@ void XR_ApplyAim( float *viewangles, float yawBefore, float deltaYaw, float delt
 
 	// where the barrel points, in tracking space: the controller's own axes (forward is -Z, left is -X, up is +Y),
 	// weighted by the barrel's direction in the controller's frame (straight ahead unless the weapon model says otherwise)
-	// with the binoculars up, the aim is where the binoculars look (the left hand's forward), so a fire mission
-	// ("fire for effect": the trigger while zoomed) lands where the lens is pointed, not where the gun hand is
-	quatAxes( &pad.aim[binocRaised ? 0 : 1].orientation, rr );
+	quatAxes( &pad.aim[1].orientation, rr );
 	for( k = 0; k < 3; k++ )
-		fv[k] = binocRaised ? -rr[2][k] : xr_barrel[0] * -rr[2][k] + xr_barrel[1] * -rr[0][k] + xr_barrel[2] * rr[1][k];
+		fv[k] = xr_barrel[0] * -rr[2][k] + xr_barrel[1] * -rr[0][k] + xr_barrel[2] * rr[1][k];
 	toGame( fv, g );
 	aimYaw = RAD2DEG( atan2( g[1], g[0] ) );
 	aimPitch = -RAD2DEG( asin( Com_Clamp( -1.0f, 1.0f, g[2] ) ) );
+	if( binocRaised )
+	{
+		// the binoculars look the way the head does (as real ones do, whatever angle the hand is held at), and a fire
+		// mission ("fire for effect": the trigger while zoomed) lands where they look
+		aimYaw = headYaw;
+		aimPitch = headPitch;
+	}
 
 	stick = AngleSubtract( viewangles[YAW], yawBefore );
 	if( !bodyInit )
@@ -1659,6 +1664,15 @@ qboolean XR_GetOverlay( float *headYawWorld, vec3_t left, vec3_t right, vec3_t g
 	VectorCopy( xr_hand.axis[0], gunFwd );
 	VectorCopy( xr_hand.axis[2], gunUp );
 	VectorCopy( xr_offhand.axis[0], leftFwd );
+	if( binocRaised )
+	{
+		// the binoculars look the way the head does: that is the direction cgame draws and views them along
+		float w = DEG2RAD( *headYawWorld ), p = DEG2RAD( headPitch );
+
+		leftFwd[0] = cos( p ) * cos( w );
+		leftFwd[1] = cos( p ) * sin( w );
+		leftFwd[2] = -sin( p );
+	}
 	{
 		// the magazine spot, beside and below the weapon hand
 		float x = MAG_FWD * hc - MAG_LEFT * hy, y = MAG_FWD * hy + MAG_LEFT * hc;

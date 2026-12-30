@@ -1567,8 +1567,12 @@ void R_AddEntitySurfaces( void ) {
 		// we don't want the hacked weapon position showing in
 		// mirrors, because the true body position will already be drawn
 		//
-		if ( ( ent->e.renderfx & RF_FIRST_PERSON ) && ( tr.viewParms.isPortal || ( tr.refdef.rdflags & RDF_SCOPEVIEW ) ) ) {
-			continue;		// (the VR scope's picture shows the world, not the weapon in front of the player)
+		if ( ( ent->e.renderfx & RF_FIRST_PERSON ) && tr.viewParms.isPortal ) {
+			continue;
+		}
+		// the VR scope's picture shows the world, not the weapon in front of the player (or anything drawn as part of it)
+		if ( ( tr.refdef.rdflags & RDF_SCOPEVIEW ) && ( ent->e.renderfx & ( RF_FIRST_PERSON | RF_DEPTHHACK ) ) ) {
+			continue;
 		}
 
 		// simple generated models, like sprites and beams, are not culled

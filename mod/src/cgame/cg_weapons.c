@@ -2365,7 +2365,7 @@ static void CG_VRScopeOnGun( const vec3_t muzzle, const vec3_t fwd, const vec3_t
 
 	if ( near ) {
 		// the picture shows 1/zoom of the angle the lens covers in the eye, so it is a magnifier at any distance
-		float zoom = CG_VRCvarFloat( "vr_scopeZoom", 4.0f ), fov;
+		float zoom = CG_VRCvarFloat( "vr_scopeZoom", 2.5f ), fov;
 
 		if ( cg.snap->ps.weapon == WP_FG42SCOPE ) {
 			zoom /= 1.4f;
@@ -2373,7 +2373,7 @@ static void CG_VRScopeOnGun( const vec3_t muzzle, const vec3_t fwd, const vec3_t
 		fov = 2.0f * atan( 1.45f / dist ) * 180.0f / M_PI / zoom;
 		fov = fov < 1.5f ? 1.5f : ( fov > 25.0f ? 25.0f : fov );
 		vrScope.active = qtrue;
-		VectorMA( muzzle, 2.0f, fwd, vrScope.origin );
+		VectorMA( muzzle, 8.0f, fwd, vrScope.origin );		// well past the barrel: the gun is not in the picture
 		VectorCopy( fwd, vrScope.fwd );
 		VectorCopy( lft, vrScope.left );
 		VectorCopy( up, vrScope.up );
@@ -2454,7 +2454,7 @@ static void CG_VRBinoculars( const vec3_t hand, const vec3_t fwdIn ) {
 			dist = 3.0f;
 		}
 		// 1/zoom of the angle the lens covers in the eye
-		fov = 2.0f * atan( 1.3f * 1.6f / dist ) * 180.0f / M_PI / CG_VRCvarFloat( "vr_binocZoom", 5.0f );
+		fov = 2.0f * atan( 1.3f * 1.6f / dist ) * 180.0f / M_PI / CG_VRCvarFloat( "vr_binocZoom", 3.0f );
 		vrScope.fov = fov < 2.0f ? 2.0f : ( fov > 30.0f ? 30.0f : fov );
 	}
 }

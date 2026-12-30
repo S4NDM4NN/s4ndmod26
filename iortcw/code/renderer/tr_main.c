@@ -1570,6 +1570,10 @@ void R_AddEntitySurfaces( void ) {
 		if ( ( ent->e.renderfx & RF_FIRST_PERSON ) && tr.viewParms.isPortal ) {
 			continue;
 		}
+		// the VR scope's picture shows the world, not the weapon in front of the player (or anything drawn as part of it)
+		if ( ( tr.refdef.rdflags & RDF_SCOPEVIEW ) && ( ent->e.renderfx & ( RF_FIRST_PERSON | RF_DEPTHHACK ) ) ) {
+			continue;
+		}
 
 		// simple generated models, like sprites and beams, are not culled
 		switch ( ent->e.reType ) {

@@ -1277,6 +1277,20 @@ void Bullet_Endpos( gentity_t *ent, float spread, vec3_t *end ) {
 	r = crandom() * spread;
 	u = crandom() * spread;
 
+	// VR: the player aims with the real weapon, so the cone the flat game uses for hip fire is mostly taken away
+	// (g_vrSpread is the share left).  The unscoped Mauser is as good as the scoped one: it was only loose because
+	// you could not aim it.
+	if ( ent->client && g_vrMuzzle.integer && ent->client->vrMuzzleTime && level.time - ent->client->vrMuzzleTime <= 1000 &&
+		 !( ent->r.svFlags & SVF_BOT ) ) {
+		float base = spread;
+
+		if ( ent->s.weapon == WP_MAUSER && base > 700.0f ) {
+			base = 700.0f;
+		}
+		r = crandom() * base * g_vrSpread.value;
+		u = crandom() * base * g_vrSpread.value;
+	}
+
 	if ( ent->s.weapon == WP_SNOOPERSCOPE || ent->s.weapon == WP_SNIPERRIFLE ) {
 		// aim dir already accounted for sway of scoped weapons in CalcMuzzlePoints()
 		dist *= 2;
@@ -1471,6 +1485,7 @@ GRENADE LAUNCHER
 ======================================================================
 */
 extern void G_ExplodeMissilePoisonGas( gentity_t *ent );
+static qboolean G_VRThrowVelocity( gentity_t *ent, vec3_t out );
 
 gentity_t *weapon_grenadelauncher_fire( gentity_t *ent, int grenType ) {
 	gentity_t   *m, *te; // JPW NERVE
@@ -1533,6 +1548,17 @@ gentity_t *weapon_grenadelauncher_fire( gentity_t *ent, int grenType ) {
 	}
 
 	VectorScale( swForward, upangle, swForward );
+
+	// a VR player throws the grenade with their hand: it leaves the hand at the speed and in the direction the hand was moving
+	{
+		vec3_t vrVel;
+
+		if ( G_VRThrowVelocity( ent, vrVel ) ) {
+			VectorCopy( vrVel, swForward );
+			VectorCopy( swMuzzleEffect, tosspos );
+			SnapVector( tosspos );
+		}
+	}
 
 	// check for valid start spot (so you don't throw through or get stuck in a wall)
 	VectorCopy( ent->s.pos.trBase, viewpos );
@@ -1756,6 +1782,8 @@ static vec3_t flameChunkMaxs = { 4,  4,  4};
 
 #define SQR_SIN_T 0.44 // ~ sqr(sin(20))
 
+static qboolean G_VRMuzzleActive( gentity_t *ent, vec3_t out );
+
 void Weapon_FlamethrowerFire( gentity_t *ent ) {
 	vec3_t start;
 	vec3_t trace_start;
@@ -1766,9 +1794,11 @@ void Weapon_FlamethrowerFire( gentity_t *ent ) {
 	start[2] += ent->client->ps.viewheight;
 	VectorCopy( start, trace_start );
 
-	VectorMA( start, -8, swForward, start );
-	VectorMA( start, 10, swRight, start );
-	VectorMA( start, -6, swUp, start );
+	if ( !G_VRMuzzleActive( ent, start ) ) {        // a VR player's flames start at the nozzle in their hand
+		VectorMA( start, -8, swForward, start );
+		VectorMA( start, 10, swRight, start );
+		VectorMA( start, -6, swUp, start );
+	}
 
 	// prevent flame thrower cheat, run & fire while aiming at the ground, don't get hurt
 	// 72 total box height, 18 xy -> 77 trace radius (from view point towards the ground) is enough to cover the area around the feet
@@ -1884,6 +1914,114 @@ void G_VRMuzzle_Command( gentity_t *ent ) {
 
 /*
 ===============
+G_VRThrow_Command
+
+"vrth vx vy vz": a VR client lets go of a grenade and says how fast its hand was moving (units per second, world
+axes).  Used by the next grenade that player throws, for a moment: see G_VRThrowVelocity.
+===============
+*/
+#define VR_THROW_MAX_SPEED 1100.0f  // a little more than the fixed throw the game uses (900)
+#define VR_THROW_MAX_AGE   800      // ms
+
+void G_VRThrow_Command( gentity_t *ent ) {
+	char arg[32];
+	vec3_t v;
+	float len;
+	int i;
+
+	if ( !g_vrMuzzle.integer || trap_Argc() < 4 || !ent->client ) {
+		return;
+	}
+	for ( i = 0; i < 3; i++ ) {
+		trap_Argv( 1 + i, arg, sizeof( arg ) );
+		v[i] = atof( arg );
+	}
+	len = VectorLength( v );
+	if ( len != len ) {     // NaN
+		return;
+	}
+	if ( len > VR_THROW_MAX_SPEED ) {
+		VectorScale( v, VR_THROW_MAX_SPEED / len, v );
+	}
+	VectorCopy( v, ent->client->vrThrow );
+	ent->client->vrThrowTime = level.time;
+}
+
+/*
+===============
+G_VRReload_Command
+
+"vrreload": a VR player pushed a magazine into the weapon (the hand gesture, not a key).  The weapon is filled at once, from
+the reserve, with no reload animation or wait.  Not while it is already reloading or being changed.  g_vrInstantReload 0
+turns it off: the client then uses the normal reload.
+===============
+*/
+static void G_VRReloadWeapon( gclient_t *cl, int weapon ) {
+	int reserve = cl->ps.ammo[BG_FindAmmoForWeapon( weapon )];
+	int inClip = cl->ps.ammoclip[BG_FindClipForWeapon( weapon )];
+	int move = ammoTable[weapon].maxclip - inClip;
+
+	if ( reserve < move ) {
+		move = reserve;
+	}
+	if ( move > 0 ) {
+		cl->ps.ammo[BG_FindAmmoForWeapon( weapon )] -= move;
+		cl->ps.ammoclip[BG_FindClipForWeapon( weapon )] += move;
+	}
+	if ( weapon == WP_AKIMBO ) {    // both pistols
+		G_VRReloadWeapon( cl, WP_COLT );
+	}
+}
+
+void G_VRReload_Command( gentity_t *ent ) {
+	gclient_t *cl = ent->client;
+	int weapon, before;
+
+	if ( !g_vrInstantReload.integer || !cl || cl->ps.stats[STAT_HEALTH] <= 0 || ( ent->r.svFlags & SVF_BOT ) ||
+		 ( cl->ps.pm_flags & PMF_LIMBO ) || cl->sess.sessionTeam == TEAM_SPECTATOR ) {
+		return;
+	}
+	weapon = cl->ps.weapon;
+	if ( weapon <= 0 || weapon >= WP_NUM_WEAPONS || !ammoTable[weapon].maxclip ) {
+		return;
+	}
+	if ( cl->ps.weaponstate != WEAPON_READY && cl->ps.weaponstate != WEAPON_FIRING && cl->ps.weaponstate != WEAPON_RELOADING ) {
+		return;     // the weapon is being raised or put away
+	}
+	before = cl->ps.ammoclip[BG_FindClipForWeapon( weapon )];
+	G_VRReloadWeapon( cl, weapon );
+	if ( cl->ps.weaponstate == WEAPON_RELOADING ) {		// a reload already under way (the button): the magazine ends it
+		cl->ps.weaponstate = WEAPON_READY;
+		cl->ps.weaponTime = 0;
+		cl->ps.weaponDelay = 0;
+	}
+	if ( cl->ps.ammoclip[BG_FindClipForWeapon( weapon )] != before ) {
+		G_AddEvent( ent, EV_FILL_CLIP, 0 );     // the clip-in sound
+	}
+}
+
+/*
+===============
+G_VRThrowVelocity
+
+The velocity for a grenade a VR player is letting go of: the hand's own velocity plus the player's, if the client sent
+one in the last moment.  Used once.
+===============
+*/
+static qboolean G_VRThrowVelocity( gentity_t *ent, vec3_t out ) {
+	gclient_t *cl = ent->client;
+
+	if ( !g_vrMuzzle.integer || !cl || !cl->vrThrowTime || level.time - cl->vrThrowTime > VR_THROW_MAX_AGE ||
+		 ( ent->r.svFlags & SVF_BOT ) ) {
+		return qfalse;
+	}
+	VectorAdd( cl->vrThrow, cl->ps.velocity, out );
+	cl->vrThrowTime = 0;
+	return qtrue;
+}
+
+/*
+===============
 G_VRMuzzleActive
 
 The muzzle point of a VR player who sent a recent offset: the eye plus that offset, stopped at any wall between the
@@ -1974,7 +2112,10 @@ void CalcMuzzlePoints( gentity_t *ent, int weapon ) {
 	VectorCopy( ent->client->ps.viewangles, viewang );
 
 	if ( !( ent->r.svFlags & SVF_CASTAI ) && !( ent->r.svFlags & SVF_BOT ) ) {    // non ai's take into account scoped weapon 'sway' (just another way aimspread is visualized/utilized)
-		if ( weapon == WP_SNIPERRIFLE || weapon == WP_SNOOPERSCOPE ) {
+		// (not for a VR player: they hold the rifle in 3D, which sways on its own, and the picture they aim by shows no
+		// stock sway, so adding it here made every shot miss what was in the cross)
+		if ( ( weapon == WP_SNIPERRIFLE || weapon == WP_SNOOPERSCOPE ) &&
+			 !( g_vrMuzzle.integer && ent->client->vrMuzzleTime && level.time - ent->client->vrMuzzleTime <= 1000 ) ) {
 			float spreadfrac = ent->client->currentAimSpreadScale;
 
 			// rotate 'forward' vector by the sway

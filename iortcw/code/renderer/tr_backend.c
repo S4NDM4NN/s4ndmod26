@@ -1636,6 +1636,26 @@ const void *RB_ClearDepth(const void *data)
 
 /*
 =============
+RB_ScopeCopy
+
+VR: the small view just drawn for the scope or the binoculars goes into the scope texture, which the lens then shows.
+=============
+*/
+static const void *RB_ScopeCopy( const void *data ) {
+	const scopeCopyCommand_t *cmd = data;
+
+	if ( tess.numIndexes ) {
+		RB_EndSurface();
+	}
+	if ( tr.scopeImage && cmd->w > 0 && cmd->h > 0 && cmd->w <= SCOPE_IMAGE_SIZE && cmd->h <= SCOPE_IMAGE_SIZE ) {
+		GL_Bind( tr.scopeImage );
+		qglCopyTexSubImage2D( GL_TEXTURE_2D, 0, 0, 0, cmd->x, cmd->y, cmd->w, cmd->h );
+	}
+	return (const void *)( cmd + 1 );
+}
+
+/*
+=============
 RB_SwapBuffers
 
 =============
@@ -1773,6 +1793,9 @@ void RB_ExecuteRenderCommands( const void *data ) {
 			break;
 		case RC_CLEARDEPTH:
 			data = RB_ClearDepth(data);
+			break;
+		case RC_SCOPE_COPY:
+			data = RB_ScopeCopy(data);
 			break;
 		case RC_END_OF_LIST:
 		default:

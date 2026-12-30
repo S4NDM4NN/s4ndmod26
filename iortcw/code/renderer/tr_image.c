@@ -1539,6 +1539,14 @@ void R_CreateBuiltinImages( void ) {
 		tr.scratchImage[x] = R_CreateImage("*scratch", (byte *)data, DEFAULT_SIZE, DEFAULT_SIZE, IMGTYPE_COLORALPHA, IMGFLAG_PICMIP | IMGFLAG_CLAMPTOEDGE, 0);
 	}
 
+	{
+		// VR: the scope's picture, filled each frame by a copy of the small view drawn for it
+		static byte scopeData[SCOPE_IMAGE_SIZE * SCOPE_IMAGE_SIZE * 4];
+
+		memset( scopeData, 0, sizeof( scopeData ) );
+		tr.scopeImage = R_CreateImage( "*scopeview", scopeData, SCOPE_IMAGE_SIZE, SCOPE_IMAGE_SIZE, IMGTYPE_COLORALPHA, IMGFLAG_CLAMPTOEDGE, 0 );
+	}
+
 	R_CreateDlightImage();
 	R_CreateFogImage();
 }

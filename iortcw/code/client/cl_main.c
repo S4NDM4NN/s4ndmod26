@@ -4519,6 +4519,7 @@ void CL_Init( void ) {
 	Cvar_Get ("cg_stereoSeparation", "0", CVAR_ROM);
 
 	Cvar_Get( "cg_autoReload", "1", CVAR_ARCHIVE | CVAR_USERINFO );
+	Cvar_Get( "cg_vrManualReload", "0", CVAR_USERINFO | CVAR_TEMP );		// set by the VR client: reloading is by hand
 
 	cl_missionStats = Cvar_Get( "g_missionStats", "0", CVAR_ROM );
 	cl_waitForFire = Cvar_Get( "cl_waitForFire", "0", CVAR_ROM );

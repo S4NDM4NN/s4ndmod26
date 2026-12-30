@@ -2639,7 +2639,13 @@ shader_t *R_FindShader( const char *name, int lightmapIndex, qboolean mipRawImag
 			flags |= IMGFLAG_CLAMPTOEDGE;
 		}
 
-		image = R_FindImageFile( name, IMGTYPE_COLORALPHA, flags );
+		if ( !Q_stricmp( name, "*vrsolid" ) || !Q_stricmp( name, "*vrgun" ) ) {
+			image = tr.whiteImage;		// VR: plain colour, from the vertices
+		} else if ( !Q_stricmp( name, "*scopegun" ) ) {
+			image = tr.scopeImage;		// VR: the scope's picture, on a part that rides with the weapon hand
+		} else {
+			image = R_FindImageFile( name, IMGTYPE_COLORALPHA, flags );
+		}
 		if ( !image ) {
 			ri.Printf( PRINT_DEVELOPER, "Couldn't find image file for shader %s\n", name );
 			shader.defaultShader = qtrue;
@@ -2650,7 +2656,15 @@ shader_t *R_FindShader( const char *name, int lightmapIndex, qboolean mipRawImag
 	//
 	// create the default shading commands
 	//
-	if ( shader.lightmapIndex == LIGHTMAP_NONE ) {
+	if ( !Q_stricmp( name, "*scopeview" ) || !Q_stricmp( name, "*vrsolid" ) || !Q_stricmp( name, "*vrgun" ) || !Q_stricmp( name, "*scopegun" ) ) {
+		// VR: the scope's lens (the picture drawn for it) and the plain parts of the scope: opaque, depth-tested, coloured
+		// by the vertices, seen from either side
+		stages[0].bundle[0].image[0] = image;
+		stages[0].active = qtrue;
+		stages[0].rgbGen = CGEN_VERTEX;
+		stages[0].stateBits = GLS_DEFAULT;
+		shader.cullType = CT_TWO_SIDED;
+	} else if ( shader.lightmapIndex == LIGHTMAP_NONE ) {
 		// dynamic colors at vertexes
 		stages[0].bundle[0].image[0] = image;
 		stages[0].active = qtrue;

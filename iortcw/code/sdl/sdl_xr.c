@@ -111,6 +111,9 @@ static qboolean viewsValid;
 static qboolean refSet;
 static float refPos[3];
 static float headYaw, headPitch;
+static float headPosT[3];			// the head in tracking space
+static qboolean headPosValid;
+static int xrEvents;			// XR_EVT_* waiting for the client
 static qboolean headValid;
 
 // exported to the renderer and client
@@ -119,6 +122,15 @@ qboolean xr_flatWorld;
 float xr_bodyYaw;
 xrEyeView_t xr_eye;
 xrEyeView_t xr_hand;			// the right controller (the weapon hand), relative to the player's eye origin
+xrEyeView_t xr_offhand;			// the left controller
+int xr_twoHanded;
+int xr_reloadable;
+int xr_currentBank;
+int xr_loadHold;
+float xr_loadProgress;
+float xr_muzzleDist = 18.0f;
+qboolean xr_gripped;
+vec3_t xr_barrel = { 1, 0, 0 };	// the barrel's direction in the controller's frame: the game takes it from the weapon model's flash tag
 static xrEyeView_t eyes[2];
 
 static const char *eglProc( const char *name ) { return (const char *)eglGetProcAddress( name ); }
@@ -135,7 +147,7 @@ static XrPath xrPath( const char *s )
 // ---------------------------------------------------------------------------------------------
 
 static XrActionSet inSet;
-static XrAction actTrigger, actSqueeze, actThumb, actThumbClick, actA, actB, actX, actY, actMenu, actAim;
+static XrAction actTrigger, actSqueeze, actThumb, actThumbClick, actA, actB, actX, actY, actMenu, actAim, actHaptic;
 static XrPath handPath[2];
 static XrSpace aimSpace[2];
 
@@ -188,6 +200,7 @@ static qboolean setupInput( void )
 	actY          = makeAction( XR_ACTION_TYPE_BOOLEAN_INPUT, "button_y",    "Y", 0 );
 	actMenu       = makeAction( XR_ACTION_TYPE_BOOLEAN_INPUT, "menu",        "Menu", 0 );
 	actAim        = makeAction( XR_ACTION_TYPE_POSE_INPUT,    "aim",         "Aim pose", 2 );
+	actHaptic     = makeAction( XR_ACTION_TYPE_VIBRATION_OUTPUT, "haptic",   "Haptic", 2 );
 
 #define BIND( act, path ) do { b[n].action = act; b[n].binding = xrPath( path ); n++; } while( 0 )
 	for( h = 0; h < 2; h++ )
@@ -197,6 +210,7 @@ static qboolean setupInput( void )
 		Com_sprintf( buf, sizeof( buf ), "%s/input/thumbstick", hand[h] );        BIND( actThumb, buf );
 		Com_sprintf( buf, sizeof( buf ), "%s/input/thumbstick/click", hand[h] );  BIND( actThumbClick, buf );
 		Com_sprintf( buf, sizeof( buf ), "%s/input/aim/pose", hand[h] );          BIND( actAim, buf );
+		Com_sprintf( buf, sizeof( buf ), "%s/output/haptic", hand[h] );           BIND( actHaptic, buf );
 	}
 	BIND( actX, "/user/hand/left/input/x/click" );
 	BIND( actY, "/user/hand/left/input/y/click" );
@@ -578,6 +592,8 @@ static void toGame( const float v[3], vec3_t out )
 	out[2] = v[1];
 }
 
+static void gripCorrect( XrPosef *r, const XrPosef *l );
+
 static void computePose( const XrPosef *pose, xrEyeView_t *e, float bodyYaw )
 {
 	float r[3][3], neg[3], f[3];
@@ -702,6 +718,10 @@ void XR_FrameBegin( qboolean world )
 		headYaw = RAD2DEG( atan2( g[1], g[0] ) );
 		headPitch = -RAD2DEG( asin( Com_Clamp( -1.0f, 1.0f, g[2] ) ) );
 		headValid = qtrue;
+		headPosT[0] = hl.pose.position.x;
+		headPosT[1] = hl.pose.position.y;
+		headPosT[2] = hl.pose.position.z;
+		headPosValid = qtrue;
 
 		if( !refSet )
 		{
@@ -729,12 +749,25 @@ void XR_FrameBegin( qboolean world )
 
 	// the weapon hand
 	xr_hand.valid = qfalse;
+	xr_offhand.valid = qfalse;
 	{
-		XrSpaceLocation al = { XR_TYPE_SPACE_LOCATION };
-		if( XR_SUCCEEDED( xrLocateSpace( aimSpace[1], xrLocal, xrLastTime, &al ) ) &&
+		XrSpaceLocation al = { XR_TYPE_SPACE_LOCATION }, ll = { XR_TYPE_SPACE_LOCATION };
+		qboolean rv = XR_SUCCEEDED( xrLocateSpace( aimSpace[1], xrLocal, xrLastTime, &al ) ) &&
 			( al.locationFlags & XR_SPACE_LOCATION_ORIENTATION_VALID_BIT ) &&
-			( al.locationFlags & XR_SPACE_LOCATION_POSITION_VALID_BIT ) )
+			( al.locationFlags & XR_SPACE_LOCATION_POSITION_VALID_BIT );
+		qboolean lv = XR_SUCCEEDED( xrLocateSpace( aimSpace[0], xrLocal, xrLastTime, &ll ) ) &&
+			( ll.locationFlags & XR_SPACE_LOCATION_ORIENTATION_VALID_BIT ) &&
+			( ll.locationFlags & XR_SPACE_LOCATION_POSITION_VALID_BIT );
+
+		if( lv )
+			computePose( &ll.pose, &xr_offhand, xr_bodyYaw );
+		if( rv )
+		{
+			// held with both hands: the weapon is drawn along the line between them
+			if( lv && xr_gripped )
+				gripCorrect( &al.pose, &ll.pose );
 			computePose( &al.pose, &xr_hand, xr_bodyYaw );
+		}
 	}
 
 	acquireTarget( &tgtHud );
@@ -767,6 +800,7 @@ Around one SCR_DrawScreenField: which picture the engine is drawing.
 void XR_PassBegin( int pass )
 {
 	xr_pass = pass;
+	Cvar_Set( "vr_pass", ( pass == XR_PASS_LEFT ) ? "0" : ( pass == XR_PASS_RIGHT ) ? "1" : "2" );	// cgame draws the scope's view in the left pass only
 	if( pass == XR_PASS_LEFT || pass == XR_PASS_RIGHT )
 		xr_eye = eyes[pass == XR_PASS_RIGHT];
 	XR_BindTarget( qfalse );
@@ -851,7 +885,9 @@ void XR_FrameEnd( void )
 		static int frames;
 		static int lastWorld;
 		lastWorld += frameWorld;
-		if( ++frames >= 90 )
+		if( !Cvar_VariableIntegerValue( "vr_debug" ) )
+			frames = lastWorld = 0;		// off: no read-back of the targets, no log
+		else if( ++frames >= 90 )
 		{
 			unsigned char px[3][4] = { { 0 } };
 			int k;
@@ -944,6 +980,8 @@ qboolean XR_WorldReady( void )
 	return frameOpen && viewsValid && frameWorld && tgtEye[0].acquired && tgtEye[1].acquired;
 }
 
+static qboolean binocRaised;	// the left hand is up at the eyes with the grip held: the binoculars are up
+
 /*
 ==================
 XR_ApplyAim
@@ -963,6 +1001,7 @@ void XR_ApplyAim( float *viewangles, float yawBefore, float deltaYaw, float delt
 	static qboolean bodyInit;
 	static float bodyWorld, lastDelta;
 	float aimYaw, aimPitch, stick, a, c, sn, f, r;
+	int k;
 	vec3_t g;
 	float rr[3][3], fv[3];
 
@@ -971,12 +1010,21 @@ void XR_ApplyAim( float *viewangles, float yawBefore, float deltaYaw, float delt
 	if( !XR_Active() || !inGame || !headValid || !pad.aimValid[1] )
 		return;
 
-	// where the controller points, in tracking space
+	// where the barrel points, in tracking space: the controller's own axes (forward is -Z, left is -X, up is +Y),
+	// weighted by the barrel's direction in the controller's frame (straight ahead unless the weapon model says otherwise)
 	quatAxes( &pad.aim[1].orientation, rr );
-	fv[0] = -rr[2][0]; fv[1] = -rr[2][1]; fv[2] = -rr[2][2];
+	for( k = 0; k < 3; k++ )
+		fv[k] = xr_barrel[0] * -rr[2][k] + xr_barrel[1] * -rr[0][k] + xr_barrel[2] * rr[1][k];
 	toGame( fv, g );
 	aimYaw = RAD2DEG( atan2( g[1], g[0] ) );
 	aimPitch = -RAD2DEG( asin( Com_Clamp( -1.0f, 1.0f, g[2] ) ) );
+	if( binocRaised )
+	{
+		// the binoculars look the way the head does (as real ones do, whatever angle the hand is held at), and a fire
+		// mission ("fire for effect": the trigger while zoomed) lands where they look
+		aimYaw = headYaw;
+		aimPitch = headPitch;
+	}
 
 	stick = AngleSubtract( viewangles[YAW], yawBefore );
 	if( !bodyInit )
@@ -1035,6 +1083,618 @@ static qboolean getBool( XrAction a, int hand )
 	return qfalse;
 }
 
+
+// ---------------------------------------------------------------------------------------------
+// two-handed weapons
+//
+// A weapon that takes both hands is held by squeezing the left grip with the left hand on the
+// weapon's fore end (anywhere between the right hand and just past the muzzle).  While held, the
+// line from the right hand to the left hand is where the weapon points, which is far steadier than
+// one wrist, and the weapon is drawn along it.  vr_twohand: 0 = off, 1 = steadies the aim when held,
+// 2 = the weapon will not fire unless it is held with both hands.
+// ---------------------------------------------------------------------------------------------
+
+static void quatMul( const XrQuaternionf *a, const XrQuaternionf *b, XrQuaternionf *o )
+{
+	o->w = a->w * b->w - a->x * b->x - a->y * b->y - a->z * b->z;
+	o->x = a->w * b->x + a->x * b->w + a->y * b->z - a->z * b->y;
+	o->y = a->w * b->y - a->x * b->z + a->y * b->w + a->z * b->x;
+	o->z = a->w * b->z + a->x * b->y - a->y * b->x + a->z * b->w;
+}
+
+// where the barrel points, in tracking space, for a controller orientation
+static void barrelTracking( const XrQuaternionf *q, float out[3] )
+{
+	float rr[3][3];
+	int k;
+
+	quatAxes( q, rr );
+	for( k = 0; k < 3; k++ )
+		out[k] = xr_barrel[0] * -rr[2][k] + xr_barrel[1] * -rr[0][k] + xr_barrel[2] * rr[1][k];
+}
+
+static float vec3Len( const float v[3] ) { return sqrtf( v[0] * v[0] + v[1] * v[1] + v[2] * v[2] ); }
+
+// turn the right controller's pose so the barrel lies along the line from the right hand to the left
+static void gripCorrect( XrPosef *r, const XrPosef *l )
+{
+	float b[3], d[3], c[3], w, n;
+	XrQuaternionf q, o;
+
+	barrelTracking( &r->orientation, b );
+	d[0] = l->position.x - r->position.x;
+	d[1] = l->position.y - r->position.y;
+	d[2] = l->position.z - r->position.z;
+	n = vec3Len( d );
+	if( n < 0.10f || vec3Len( b ) < 0.5f )
+		return;				// hands on top of each other: the line means nothing
+	d[0] /= n; d[1] /= n; d[2] /= n;
+	n = vec3Len( b );
+	b[0] /= n; b[1] /= n; b[2] /= n;
+
+	c[0] = b[1] * d[2] - b[2] * d[1];
+	c[1] = b[2] * d[0] - b[0] * d[2];
+	c[2] = b[0] * d[1] - b[1] * d[0];
+	w = 1.0f + b[0] * d[0] + b[1] * d[1] + b[2] * d[2];
+	if( w < 0.0001f )
+		return;				// pointing exactly backwards: leave it
+	q.x = c[0]; q.y = c[1]; q.z = c[2]; q.w = w;
+	n = sqrtf( q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w );
+	q.x /= n; q.y /= n; q.z /= n; q.w /= n;
+	quatMul( &q, &r->orientation, &o );
+	r->orientation = o;
+}
+
+void XR_Haptic( int hand, float amplitude, float seconds )
+{
+	XrHapticVibration v = { XR_TYPE_HAPTIC_VIBRATION };
+	XrHapticActionInfo hi = { XR_TYPE_HAPTIC_ACTION_INFO };
+
+	if( !XR_Active() || actHaptic == XR_NULL_HANDLE || hand < 0 || hand > 1 )
+		return;
+	v.amplitude = amplitude;
+	v.duration = (XrDuration)( seconds * 1000000000.0 );
+	v.frequency = XR_FREQUENCY_UNSPECIFIED;
+	hi.action = actHaptic;
+	hi.subactionPath = handPath[hand];
+	xrApplyHapticFeedback( xrSess, &hi, (const XrHapticBaseHeader *)&v );
+}
+
+float XR_Squeeze( int hand )
+{
+	return ( hand >= 0 && hand <= 1 ) ? pad.squeeze[hand] : 0.0f;
+}
+
+qboolean XR_FireBlocked( void )
+{
+	// (with the binoculars up in the left hand the weapon hand's trigger is the fire mission, held two-handed weapon or not)
+	return ( xr_twoHanded && !xr_gripped && !binocRaised && Cvar_Get( "vr_twohand", "2", CVAR_ARCHIVE )->integer >= 2 ) ? qtrue : qfalse;
+}
+
+// once per frame, after the controllers are read: grab / let go, and turn the right pose onto the grip line
+static void updateGrip( void )
+{
+	static float lastSqueeze, lastTrigger;
+	float rel[3], b[3], n, t, dist, sep, perp[3], L, radius, upm;
+	qboolean was = xr_gripped;
+	int mode = Cvar_Get( "vr_twohand", "2", CVAR_ARCHIVE )->integer;
+	float sq = pad.squeeze[0];
+
+	if( !xr_twoHanded || mode <= 0 || !pad.aimValid[0] || !pad.aimValid[1] )
+	{
+		xr_gripped = qfalse;
+		if( was && xr_twoHanded )
+			XR_Haptic( 0, 0.2f, 0.05f );
+		lastSqueeze = sq;
+		lastTrigger = pad.trigger[1];
+		return;
+	}
+
+	upm = Cvar_Get( "vr_unitsPerMeter", "37", CVAR_ARCHIVE )->value;
+	if( upm < 1.0f )
+		upm = 37.0f;
+	L = Com_Clamp( 0.30f, 1.0f, xr_muzzleDist / upm );
+	radius = Cvar_Get( "vr_gripRadius", "0.14", CVAR_ARCHIVE )->value;
+
+	rel[0] = pad.aim[0].position.x - pad.aim[1].position.x;
+	rel[1] = pad.aim[0].position.y - pad.aim[1].position.y;
+	rel[2] = pad.aim[0].position.z - pad.aim[1].position.z;
+	sep = vec3Len( rel );
+	barrelTracking( &pad.aim[1].orientation, b );
+	n = vec3Len( b );
+	if( n > 0.0001f ) { b[0] /= n; b[1] /= n; b[2] /= n; }
+	t = rel[0] * b[0] + rel[1] * b[1] + rel[2] * b[2];
+	perp[0] = rel[0] - b[0] * t; perp[1] = rel[1] - b[1] * t; perp[2] = rel[2] - b[2] * t;
+	dist = vec3Len( perp );
+
+	if( !xr_gripped )
+	{
+		// a grab has to start on the weapon: the grip goes down while the hand is there
+		if( sq >= 0.6f && lastSqueeze < 0.6f && t > 0.10f && t < L + 0.10f && dist < radius )
+		{
+			xr_gripped = qtrue;
+			XR_Haptic( 0, 0.6f, 0.06f );
+			XR_Haptic( 1, 0.3f, 0.04f );
+		}
+	}
+	else if( sq < 0.35f || sep > 1.0f )
+	{
+		xr_gripped = qfalse;
+		XR_Haptic( 0, 0.25f, 0.05f );
+	}
+
+	// a trigger pulled on a weapon that is not held properly: a short click on the hand, so it is clear why nothing fired
+	if( !xr_gripped && mode >= 2 && pad.trigger[1] > 0.7f && lastTrigger <= 0.7f )
+		XR_Haptic( 1, 0.15f, 0.03f );
+
+	lastSqueeze = sq;
+	lastTrigger = pad.trigger[1];
+
+	if( xr_gripped )
+		gripCorrect( &pad.aim[1], &pad.aim[0] );
+}
+
+
+// ---------------------------------------------------------------------------------------------
+// holsters and the magazine pouch
+//
+// Places on the body, fixed to the head's heading (they turn with the player, and a crouch carries them
+// down).  One weapon is out at a time: a grab with the right hand (the right grip going down with the hand
+// inside a holster) takes that weapon, and what was in the hand goes back to its holster.
+//
+//   right hip     pistol                     left hip      knife
+//   over the right shoulder  primary         left chest    grenades
+//   right chest   syringe / pliers / smoke   belt, right   dynamite / medkit / ammo
+//
+// The magazine: the left hand moves down from the weapon (about 20 to 55 cm below the right hand), the grip goes down to
+// take it, and it is pushed into the weapon with that hand.
+// The client picks the events up: XR_TakeBank, XR_TakeEvents.
+// ---------------------------------------------------------------------------------------------
+
+
+static int xrBankEvent;
+static int holsterZoneNow = -1;		// the holster the right hand is in, -1 = none
+
+int XR_TakeEvents( void )
+{
+	int e = xrEvents;
+
+	xrEvents = 0;
+	return e;
+}
+
+int XR_TakeBank( void )
+{
+	int e = xrBankEvent;
+
+	xrBankEvent = 0;
+	return e;
+}
+
+// a hand relative to the head, along the head's heading: forward, left, up (metres)
+static qboolean handInHeadFrame( int hand, float out[3] )
+{
+	float rel[3], c, s;
+	vec3_t g;
+
+	if( !headPosValid || !pad.aimValid[hand] )
+		return qfalse;
+	rel[0] = pad.aim[hand].position.x - headPosT[0];
+	rel[1] = pad.aim[hand].position.y - headPosT[1];
+	rel[2] = pad.aim[hand].position.z - headPosT[2];
+	toGame( rel, g );
+	c = cos( DEG2RAD( headYaw ) );
+	s = sin( DEG2RAD( headYaw ) );
+	out[0] = g[0] * c + g[1] * s;
+	out[1] = -g[0] * s + g[1] * c;
+	out[2] = g[2];
+	return qtrue;
+}
+
+// how far into a zone (a sphere) the point is: below 1 = inside
+static float zoneFill( const float p[3], float fwd, float left, float up, float radius )
+{
+	float d[3];
+
+	d[0] = p[0] - fwd; d[1] = p[1] - left; d[2] = p[2] - up;
+	return vec3Len( d ) / radius;
+}
+
+// the holsters, in the head's frame (forward, left, up, radius in metres), and the weapon bank each takes
+static const struct { float fwd, left, up, r; int bank; const char *name; } holster[] = {
+	{  0.00f, -0.26f, -0.72f, 0.20f, 2, "pistol" },
+	{  0.00f,  0.26f, -0.72f, 0.20f, 1, "knife" },
+	{ -0.16f, -0.22f, -0.08f, 0.22f, 3, "primary" },
+	{  0.14f,  0.20f, -0.30f, 0.14f, 4, "grenades" },
+	{  0.14f, -0.20f, -0.30f, 0.14f, 5, "special" },
+	{  0.16f, -0.08f, -0.52f, 0.14f, 6, "special 2" },
+	{  0.15f,  0.10f, -0.50f, 0.10f, 7, "magazines" },	// only drawn: the magazine is taken from below the weapon
+};
+#define NUM_HOLSTERS ( (int)( sizeof( holster ) / sizeof( holster[0] ) ) )
+
+static qboolean magHeld;		// the left hand is carrying a magazine to the weapon
+qboolean xr_gunRaised;			// the weapon hand is up at the eye, pointing the way the head looks: aiming down it
+
+// where the left hand takes a magazine: beside and a little below the weapon hand (head frame: forward, left, up, in
+// metres), well clear of the belt and the packs on the hip
+#define MAG_FWD  -0.02f
+#define MAG_LEFT  0.22f
+#define MAG_UP   -0.20f
+#define MAG_R     0.17f
+static int loadStart, lastPulse;	// when the held magazine went into the weapon (ms), when the last buzz was felt
+
+static void updatePouches( void )
+{
+	static float lastSqL, lastSqR;
+	static int lastZone = -1;
+	float sqL = pad.squeeze[0], sqR = pad.squeeze[1], p[3], scale;
+	qboolean risingL = ( sqL >= 0.6f && lastSqL < 0.6f ) ? qtrue : qfalse;
+	qboolean risingR = ( sqR >= 0.6f && lastSqR < 0.6f ) ? qtrue : qfalse;
+	int i;
+
+	lastSqL = sqL;
+	lastSqR = sqR;
+	if( !pad.aimValid[0] || !pad.aimValid[1] )
+	{
+		magHeld = qfalse;
+		lastZone = -1;
+		xr_gunRaised = qfalse;
+		binocRaised = qfalse;
+		return;
+	}
+	scale = Cvar_Get( "vr_pouchScale", "1", CVAR_ARCHIVE )->value;
+	if( scale < 0.3f )
+		scale = 0.3f;
+
+	// the right hand: a holster
+	if( handInHeadFrame( 1, p ) )
+	{
+		int zone = -1;
+		float best = 1.0f;
+
+		for( i = 0; i < NUM_HOLSTERS; i++ )
+		{
+			float f;
+
+			if( holster[i].bank > 6 )
+				continue;
+			f = zoneFill( p, holster[i].fwd, holster[i].left, holster[i].up, holster[i].r * scale );
+
+			if( f < best )
+			{
+				best = f;
+				zone = i;
+			}
+		}
+		// a short tick when the hand reaches a holster, so it can be found without looking
+		if( zone != lastZone && zone >= 0 && sqR < 0.3f )
+			XR_Haptic( 1, 0.12f, 0.02f );
+		lastZone = zone;
+		holsterZoneNow = zone;
+
+		{
+			// the weapon brought up to the eye and pointed ahead: aiming (a scoped rifle then raises its scope)
+			// ... measured along the gaze, whichever way the head is tilted: aiming down a slope the eye line points down, and
+			// the hand that comes up to the eye is down with it
+			float yaw = DEG2RAD( headYaw + xr_bodyYaw ), pit = DEG2RAD( headPitch );
+			float gx = cos( pit ) * cos( yaw ), gy = cos( pit ) * sin( yaw ), gz = -sin( pit );	// the gaze, in the world
+			float lg[3] = { cos( pit ), 0.0f, -sin( pit ) };										// the gaze, in the head-yaw frame of p
+			float along = p[0] * lg[0] + p[1] * lg[1] + p[2] * lg[2];
+			float off[3] = { p[0] - along * lg[0], p[1] - along * lg[1], p[2] - along * lg[2] };
+			float lateral = sqrtf( off[0] * off[0] + off[1] * off[1] + off[2] * off[2] );
+
+			xr_gunRaised = ( along > 0.0f && along < 0.6f && lateral < 0.3f &&
+							 xr_hand.axis[0][0] * gx + xr_hand.axis[0][1] * gy + xr_hand.axis[0][2] * gz > 0.7f ) ? qtrue : qfalse;
+		}
+
+		if( risingR && zone >= 0 && pad.trigger[1] < 0.3f )
+		{
+			if( Cvar_VariableIntegerValue( "vr_debug" ) )
+				Com_Printf( "[xr] holster grab: %s (fwd=%.2f left=%.2f up=%.2f)\n", holster[zone].name, p[0], p[1], p[2] );
+			xrBankEvent = holster[zone].bank;
+		}
+	}
+	else
+	{
+		lastZone = -1;
+		holsterZoneNow = -1;
+		xr_gunRaised = qfalse;
+	}
+
+	// the left hand brought up to the eyes with the grip held: the binoculars
+	{
+		float pl[3];
+
+		binocRaised = qfalse;
+		if( !xr_gripped && !magHeld && sqL >= 0.6f && handInHeadFrame( 0, pl ) )
+		{
+			float d[3];
+
+			d[0] = pl[0] - 0.18f; d[1] = pl[1]; d[2] = pl[2];
+			if( vec3Len( d ) < 0.17f )
+				binocRaised = qtrue;
+		}
+	}
+
+	// the left hand: the magazine pouch, and the magazine
+	if( xr_gripped )
+	{
+		magHeld = qfalse;
+		loadStart = 0;
+		xr_loadProgress = 0;
+		return;
+	}
+	if( magHeld )
+	{
+		float rel[3], b[3], n, t, dist, upm = Cvar_Get( "vr_unitsPerMeter", "37", CVAR_ARCHIVE )->value;
+
+		if( sqL < 0.35f || !xr_reloadable )
+		{
+			magHeld = qfalse;				// dropped it
+			xr_loadProgress = 0;
+			XR_Haptic( 0, 0.2f, 0.04f );
+			return;
+		}
+		if( upm < 1.0f )
+			upm = 37.0f;
+		rel[0] = pad.aim[0].position.x - pad.aim[1].position.x;
+		rel[1] = pad.aim[0].position.y - pad.aim[1].position.y;
+		rel[2] = pad.aim[0].position.z - pad.aim[1].position.z;
+		barrelTracking( &pad.aim[1].orientation, b );
+		n = vec3Len( b );
+		if( n > 0.0001f ) { b[0] /= n; b[1] /= n; b[2] /= n; }
+		t = rel[0] * b[0] + rel[1] * b[1] + rel[2] * b[2];
+		{
+			float perp[3] = { rel[0] - b[0] * t, rel[1] - b[1] * t, rel[2] - b[2] * t };
+			dist = vec3Len( perp );
+		}
+		// pushed into the weapon: the hand is on it, just behind the right hand to a hand's length in front
+		if( t > -0.08f && t < 0.24f && dist < 0.10f )
+		{
+			int now = Sys_Milliseconds();
+
+			if( xr_loadHold > 0 )
+			{
+				// a weapon that takes time to load (the Venom's belt): the magazine has to be kept in place until it is done
+				if( !loadStart )
+				{
+					loadStart = now;
+					lastPulse = now;
+					XR_Haptic( 0, 0.5f, 0.05f );
+				}
+				xr_loadProgress = Com_Clamp( 0.0f, 1.0f, (float)( now - loadStart ) / (float)xr_loadHold );
+				if( now - lastPulse >= 200 )
+				{
+					lastPulse = now;
+					XR_Haptic( 0, 0.15f + 0.25f * xr_loadProgress, 0.03f );
+				}
+				if( xr_loadProgress < 1.0f )
+					return;
+			}
+			loadStart = 0;
+			xr_loadProgress = 0;
+			magHeld = qfalse;
+			xrEvents |= XR_EVT_RELOAD;
+			XR_Haptic( 0, 0.9f, 0.08f );
+			XR_Haptic( 1, 0.9f, 0.08f );
+		}
+		else
+		{
+			// taken out of the weapon part way: it starts again
+			loadStart = 0;
+			xr_loadProgress = 0;
+		}
+		return;
+	}
+
+	if( xr_reloadable )
+	{
+		static qboolean wasInZone;
+		float pr[3], pl[3], dist = 9.0f;
+		qboolean inZone = qfalse;
+
+		if( handInHeadFrame( 1, pr ) && handInHeadFrame( 0, pl ) )
+		{
+			float d[3];
+
+			d[0] = pl[0] - pr[0] - MAG_FWD;
+			d[1] = pl[1] - pr[1] - MAG_LEFT;
+			d[2] = pl[2] - pr[2] - MAG_UP;
+			dist = vec3Len( d );
+			inZone = ( dist < MAG_R * scale ) ? qtrue : qfalse;
+		}
+
+		// a tick as the hand comes down into place, so the magazine can be found without looking
+		if( inZone && !wasInZone && sqL < 0.3f )
+			XR_Haptic( 0, 0.12f, 0.02f );
+		wasInZone = inZone;
+
+		if( risingL && inZone )
+		{
+			if( Cvar_VariableIntegerValue( "vr_debug" ) )
+				Com_Printf( "[xr] magazine grab: %.2f m from the magazine spot\n", dist );
+			magHeld = qtrue;
+			XR_Haptic( 0, 0.5f, 0.05f );
+		}
+	}
+}
+
+
+// ---------------------------------------------------------------------------------------------
+// throwing the weapon down
+//
+// Deliberate, so it cannot happen in a fight: the primary weapon is in hand, the right grip has been held for
+// 0.6 seconds away from every holster with the trigger untouched and the left hand off the weapon (a buzz says
+// it is ready), and then the hand is thrown down fast: at least 28 cm in a quarter of a second, mostly straight down.
+// The server decides what can be dropped (the primary weapons only).  vr_dropGesture 0 turns it off.
+// ---------------------------------------------------------------------------------------------
+
+#define DROP_HIST 24
+
+static void updateDrop( void )
+{
+	static struct { int t; float p[3]; } hist[DROP_HIST];
+	static int n, count, holdSince, armedAt;
+	static qboolean armed, spent;
+	int now = Sys_Milliseconds(), i;
+	qboolean ok;
+
+	if( !pad.aimValid[1] )
+	{
+		count = 0;
+		holdSince = 0;
+		armed = qfalse;
+		return;
+	}
+	hist[n % DROP_HIST].t = now;
+	hist[n % DROP_HIST].p[0] = pad.aim[1].position.x;
+	hist[n % DROP_HIST].p[1] = pad.aim[1].position.y;
+	hist[n % DROP_HIST].p[2] = pad.aim[1].position.z;
+	n++;
+	if( count < DROP_HIST )
+		count++;
+
+	if( pad.squeeze[1] < 0.35f )
+		spent = qfalse;
+	ok = Cvar_Get( "vr_dropGesture", "1", CVAR_ARCHIVE )->integer && xr_currentBank == 3 && pad.squeeze[1] >= 0.6f &&
+		pad.trigger[1] < 0.2f && !xr_gripped && pad.squeeze[0] < 0.3f && holsterZoneNow < 0 && !spent;
+	if( !ok )
+	{
+		holdSince = 0;
+		armed = qfalse;
+		return;
+	}
+	if( !holdSince )
+		holdSince = now;
+	if( !armed )
+	{
+		if( now - holdSince >= 600 )
+		{
+			armed = qtrue;
+			armedAt = now;
+			XR_Haptic( 1, 0.35f, 0.05f );
+			if( Cvar_VariableIntegerValue( "vr_debug" ) )
+				Com_Printf( "[xr] drop armed\n" );
+		}
+		return;
+	}
+	if( now - armedAt > 2500 )
+	{
+		armed = qfalse;				// took too long: let go and take hold again
+		spent = qtrue;
+		return;
+	}
+
+	{
+		float cur[3], bestV = 0, bestDy = 0;
+		qboolean thrown = qfalse;
+
+		cur[0] = hist[( n - 1 ) % DROP_HIST].p[0];
+		cur[1] = hist[( n - 1 ) % DROP_HIST].p[1];
+		cur[2] = hist[( n - 1 ) % DROP_HIST].p[2];
+		for( i = 1; i < count; i++ )
+		{
+			int j = ( ( n - 1 - i ) % DROP_HIST + DROP_HIST ) % DROP_HIST;
+			int dt = hist[( n - 1 ) % DROP_HIST].t - hist[j].t;
+			float d[3], fall, dist;
+
+			if( dt > 250 )
+				break;
+			d[0] = hist[j].p[0] - cur[0];
+			d[1] = hist[j].p[1] - cur[1];		// tracking space: y is up, so a positive d[1] is a fall
+			d[2] = hist[j].p[2] - cur[2];
+			fall = d[1];
+			dist = vec3Len( d );
+			if( dt >= 40 && fall > bestDy )
+			{
+				bestDy = fall;
+				bestV = fall / ( dt / 1000.0f );
+			}
+			// any span that falls 28 cm, at 2.5 m/s or more, mostly straight down
+			if( dt >= 40 && fall >= 0.28f && fall / ( dt / 1000.0f ) >= 2.5f && fall >= 0.6f * dist )
+			{
+				thrown = qtrue;
+				bestDy = fall;
+				bestV = fall / ( dt / 1000.0f );
+				break;
+			}
+		}
+		if( thrown )
+		{
+			xrEvents |= XR_EVT_DROP;
+			XR_Haptic( 1, 0.8f, 0.08f );
+			armed = qfalse;
+			spent = qtrue;
+			if( Cvar_VariableIntegerValue( "vr_debug" ) )
+				Com_Printf( "[xr] drop gesture: fell %.2f m, %.1f m/s\n", bestDy, bestV );
+		}
+	}
+}
+
+qboolean XR_GetOverlay( float *headYawWorld, vec3_t left, vec3_t right, vec3_t gunFwd, vec3_t gunUp, vec3_t ghost, vec3_t leftFwd,
+						int *leftState, int *optic, float hol[XR_NUM_HOLSTERS][5] )
+{
+	float upm = Cvar_Get( "vr_unitsPerMeter", "37", CVAR_ARCHIVE )->value, scale = Cvar_Get( "vr_pouchScale", "1", CVAR_ARCHIVE )->value;
+	float sy = sin( DEG2RAD( xr_bodyYaw ) ), cy = cos( DEG2RAD( xr_bodyYaw ) );
+	float hy = sin( DEG2RAD( headYaw ) ), hc = cos( DEG2RAD( headYaw ) );
+	float rel[3];
+	vec3_t head;
+	int i;
+
+	if( !XR_Active() || !headPosValid || !xr_hand.valid || !xr_offhand.valid )
+		return qfalse;
+	if( upm < 1.0f )
+		upm = 37.0f;
+	if( scale < 0.3f )
+		scale = 0.3f;
+
+	rel[0] = headPosT[0] - refPos[0];
+	rel[1] = headPosT[1] - refPos[1];
+	rel[2] = headPosT[2] - refPos[2];
+	toGame( rel, head );
+	VectorScale( head, upm, head );
+
+	for( i = 0; i < NUM_HOLSTERS; i++ )
+	{
+		float x = holster[i].fwd * hc - holster[i].left * hy;		// along the head's heading: forward, left
+		float y = holster[i].fwd * hy + holster[i].left * hc;
+		float px = head[0] + x * upm, py = head[1] + y * upm;
+
+		hol[i][0] = px * cy - py * sy;						// spin the tracking space by the body's yaw
+		hol[i][1] = px * sy + py * cy;
+		hol[i][2] = head[2] + holster[i].up * upm;
+		hol[i][3] = holster[i].r * scale * upm;
+		hol[i][4] = holster[i].bank;
+	}
+	*headYawWorld = AngleNormalize180( headYaw + xr_bodyYaw );
+	VectorCopy( xr_offhand.offset, left );
+	VectorCopy( xr_hand.offset, right );
+	VectorCopy( xr_hand.axis[0], gunFwd );
+	VectorCopy( xr_hand.axis[2], gunUp );
+	VectorCopy( xr_offhand.axis[0], leftFwd );
+	if( binocRaised )
+	{
+		// the binoculars look the way the head does: that is the direction cgame draws and views them along
+		float w = DEG2RAD( *headYawWorld ), p = DEG2RAD( headPitch );
+
+		leftFwd[0] = cos( p ) * cos( w );
+		leftFwd[1] = cos( p ) * sin( w );
+		leftFwd[2] = -sin( p );
+	}
+	{
+		// the magazine spot, beside and below the weapon hand
+		float x = MAG_FWD * hc - MAG_LEFT * hy, y = MAG_FWD * hy + MAG_LEFT * hc;
+		float px = x * upm, py = y * upm;
+
+		ghost[0] = right[0] + px * cy - py * sy;
+		ghost[1] = right[1] + px * sy + py * cy;
+		ghost[2] = right[2] + MAG_UP * upm;
+	}
+	*optic = binocRaised ? 1 : 0;
+	*leftState = magHeld ? 3 : ( xr_gripped ? 2 : ( pad.squeeze[0] >= 0.6f ? 1 : 0 ) );
+	return qtrue;
+}
+
 /*
 ==================
 XR_PollInput
@@ -1089,6 +1749,9 @@ void XR_PollInput( void )
 			pad.aimValid[h] = qtrue;
 		}
 	}
+	updateGrip();
+	updatePouches();
+	updateDrop();
 	pad.a = getBool( actA, -1 );
 	pad.b = getBool( actB, -1 );
 	pad.x = getBool( actX, -1 );
@@ -1113,7 +1776,7 @@ int XR_PadAxis( int sdlAxis )
 		case 2: return toAxis( pad.thumb[1][0] );
 		case 3: return toAxis( -pad.thumb[1][1] );
 		case 4: return toAxis( pad.trigger[0] );
-		case 5: return toAxis( pad.trigger[1] );
+		case 5: return XR_FireBlocked() ? 0 : toAxis( pad.trigger[1] );
 	}
 	return 0;
 }
@@ -1125,13 +1788,14 @@ int XR_PadButton( int sdlButton )
 	{
 		case 0: return pad.a;
 		case 1: return pad.b;
-		case 2: return pad.x;
+		case 2: return pad.thumbClick[1];		// reload, for anyone who cannot do the gesture: the right stick click
 		case 3: return pad.y;
 		case 6: return pad.menu;
 		case 7: return pad.thumbClick[0];
-		case 8: return pad.thumbClick[1];
-		case 9: return pad.squeeze[0] > 0.6f;
-		case 10: return pad.squeeze[1] > 0.6f;
+		case 9: return 0;		// the grips pick weapons off the body and hold them (holsters, pouches), they do not cycle weapons
+		case 10: return 0;
+		case 11: return pad.x;	// D-pad up is "use" (revive, push, open): the left X button
+		case 12: return binocRaised ? 1 : 0;	// D-pad down is the zoom key: the binoculars, raised to the eyes
 	}
 	return 0;
 }

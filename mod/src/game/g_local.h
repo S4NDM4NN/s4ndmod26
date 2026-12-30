@@ -494,6 +494,7 @@ typedef struct {
 
 	qboolean teamInfo;              // send team overlay updates?
 
+	qboolean bVRManualReloadAux; // the same for pmoveExt_t::bVRManualReload
 	qboolean bAutoReloadAux; // TTimo - auxiliary storage for pmoveExt_t::bAutoReload, to achieve persistance
 
 	int kills;                  //stats
@@ -591,6 +592,8 @@ struct gclient_s {
 	int lastCmdTime;                // level.time of last usercmd_t, for EF_CONNECTION
 	vec3_t vrMuzzle;                // VR: the weapon hand's muzzle, relative to the eye (sent by the client, see G_VRMuzzle_Command)
 	int vrMuzzleTime;               // level.time it was received, 0 = never
+	vec3_t vrThrow;                 // VR: how fast the hand was moving when the grenade was let go (units/s, world axes)
+	int vrThrowTime;                // level.time it was received, 0 = none waiting
 	                                // we can't just use pers.lastCommand.time, because
 	                                // of the g_sycronousclients case
 	int buttons;
@@ -1374,6 +1377,8 @@ void G_Auth_Frame( void );
 void G_Auth_Command( gentity_t *ent );
 void G_Link_Command( gentity_t *ent );
 void G_VRMuzzle_Command( gentity_t *ent );
+void G_VRThrow_Command( gentity_t *ent );
+void G_VRReload_Command( gentity_t *ent );
 void G_Ticket_AccountString( unsigned long long account, char *out, int size );
 
 #include "g_team.h" // teamplay specific stuff
@@ -1582,6 +1587,8 @@ extern vmCvar_t g_swapteams;
 //Gordon
 extern vmCvar_t g_antilag;
 extern vmCvar_t g_vrMuzzle;
+extern vmCvar_t g_vrInstantReload;
+extern vmCvar_t g_vrSpread;
 extern vmCvar_t g_maxUnlag;
 
 extern vmCvar_t g_dbgRevive;

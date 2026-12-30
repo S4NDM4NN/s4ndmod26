@@ -167,8 +167,28 @@ void *R_GetCommandBuffer( int bytes ) {
 
 /*
 =============
-R_AddDrawSurfCmd
+R_AddScopeCopyCmd
 
+VR: after the small view drawn for the scope, copy it into the scope texture.
+=============
+*/
+void R_AddScopeCopyCmd( int x, int y, int w, int h ) {
+	scopeCopyCommand_t *cmd;
+
+	cmd = R_GetCommandBuffer( sizeof( *cmd ) );
+	if ( !cmd ) {
+		return;
+	}
+	cmd->commandId = RC_SCOPE_COPY;
+	cmd->x = x;
+	cmd->y = y;
+	cmd->w = w;
+	cmd->h = h;
+}
+
+/*
+=============
+R_AddDrawSurfCmd
 =============
 */
 void    R_AddDrawSurfCmd( drawSurf_t *drawSurfs, int numDrawSurfs ) {

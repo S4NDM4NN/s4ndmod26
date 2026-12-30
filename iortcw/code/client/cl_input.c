@@ -1595,6 +1595,426 @@ static qboolean CL_XRServerMuzzle( void ) {
 
 /*
 ==================
+CL_XRServerInstantReload
+
+Does this server fill the weapon at once when a VR player pushes a magazine in (g_vrInstantReload in its serverinfo)?
+==================
+*/
+static qboolean CL_XRServerInstantReload( void ) {
+	const char *info;
+
+	if ( clc.state != CA_ACTIVE ) {
+		return qfalse;
+	}
+	info = cl.gameState.stringData + cl.gameState.stringOffsets[CS_SERVERINFO];
+	return atoi( Info_ValueForKey( info, "g_vrInstantReload" ) ) != 0 ? qtrue : qfalse;
+}
+
+/*
+==================
+CL_XRUpdateMuzzle
+
+VR: where the weapon's barrel really is.  The game (cgame) knows it exactly: the weapon model's flash tag.  It writes
+the tag's position and the barrel's direction, in the view's frame, to vr_muzzleView every frame it draws the weapon
+("x y z dx dy dz"); the renderer puts the weapon in the controller's hand by mapping that frame onto the controller's
+(minus the vr_gunx/y/z shift), so the same numbers give the muzzle and barrel direction in the controller's frame.
+Every weapon then shoots from and along its own barrel, with nothing tuned by hand.  A weapon model without a
+flash tag, or numbers that stopped coming, fall back to the old fixed offset (vr_muzzlefwd past the controller).
+
+Fills xr_muzzleHand (the muzzle, controller frame, game units) and xr_barrel (the barrel's direction).
+==================
+*/
+static vec3_t xr_muzzleHand = { 18, 0, 0 };
+
+static void CL_XRUpdateMuzzle( void ) {
+	static int lastGood;
+	static vec3_t cachePos = { 0, 0, 0 }, cacheDir = { 1, 0, 0 };
+	static qboolean cacheOk;
+	cvar_t *mv = Cvar_Get( "vr_muzzleView", "", CVAR_TEMP );
+	vec3_t gunOfs, dir;
+	float v[6], len;
+	int now = cls.realtime;
+
+	gunOfs[0] = Cvar_Get( "vr_gunx", "0", CVAR_ARCHIVE )->value;
+	gunOfs[1] = Cvar_Get( "vr_guny", "0", CVAR_ARCHIVE )->value;
+	gunOfs[2] = Cvar_Get( "vr_gunz", "0", CVAR_ARCHIVE )->value;
+
+	if ( mv->string[0] && sscanf( mv->string, "%f %f %f %f %f %f", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5] ) == 6 ) {
+		VectorSet( dir, v[3], v[4], v[5] );
+		len = VectorNormalize( dir );
+		if ( len > 0.5f && Distance( vec3_origin, v ) < 80.0f ) {
+			// hand-frame muzzle: the weapon is drawn shifted by -vr_gunx/y/z in the controller's frame
+			VectorSet( cachePos, v[0] - gunOfs[0], v[1] - gunOfs[1], v[2] - gunOfs[2] );
+			// a barrel more than 25 degrees off the controller's forward is a bad tag, not a real barrel: keep it straight
+			if ( dir[0] >= 0.906f && Cvar_Get( "vr_barrelaim", "1", CVAR_ARCHIVE )->integer ) {
+				VectorCopy( dir, cacheDir );
+			} else {
+				VectorSet( cacheDir, 1, 0, 0 );
+			}
+			cacheOk = qtrue;
+			lastGood = now;
+		}
+		Cvar_Set( "vr_muzzleView", "" );	// consumed: cgame writes it again with the next frame it draws
+	}
+
+	if ( cacheOk && now - lastGood < 500 ) {
+		VectorCopy( cachePos, xr_muzzleHand );
+		VectorCopy( cacheDir, xr_barrel );
+		VectorMA( xr_muzzleHand, Cvar_Get( "vr_muzzlenudge", "0", CVAR_ARCHIVE )->value, xr_barrel, xr_muzzleHand );
+	} else {
+		VectorSet( xr_muzzleHand, Cvar_Get( "vr_gunx", "0", CVAR_ARCHIVE )->value + Cvar_Get( "vr_muzzlefwd", "18", CVAR_ARCHIVE )->value,
+				   Cvar_Get( "vr_guny", "0", CVAR_ARCHIVE )->value, Cvar_Get( "vr_gunz", "0", CVAR_ARCHIVE )->value );
+		VectorSet( xr_barrel, 1, 0, 0 );
+	}
+}
+
+
+/*
+==================
+CL_XRUpdateHolding
+
+Tell the VR layer whether the weapon in hand takes both hands (rifles, submachine guns, the flamethrower,
+launchers), and how far its muzzle is in front of the hand.  Pistols, the knife, grenades and the like are
+one-handed.  Numbers are the game's weapon numbers (bg_public.h).
+==================
+*/
+static void CL_XRUpdateHolding( void ) {
+	qboolean two = qfalse;
+
+	if ( XR_Active() ) {
+		Cvar_Set( "cg_vrManualReload", "1" );	// the server then never starts a reload for this player: the magazine is the reload
+	}
+
+	if ( XR_Active() && cl.snap.valid && !CL_XRFlat() && cl.snap.ps.pm_type == PM_NORMAL && cl.snap.ps.stats[STAT_HEALTH] > 0 ) {
+		switch ( cl.snap.ps.weapon ) {
+		case 3:  case 4:  case 5:  case 7:  case 8:  case 9:	// MP40, Mauser, FG42, Panzerfaust, Venom, Flamethrower
+		case 10: case 11:										// Tesla, Speargun
+		case 14: case 15: case 16: case 18:						// Thompson, Garand, BAR, rocket launcher
+		case 19: case 20: case 21: case 22: case 23: case 24:	// sniper rifle, snooperscope, Venom (full), speargun, FG42 scope, BAR (2)
+		case 25:												// Sten
+			two = qtrue;
+			break;
+		default:
+			break;
+		}
+	}
+	xr_twoHanded = two;
+	xr_muzzleDist = xr_muzzleHand[0];
+
+	// a weapon that takes time to load (the Venom's belt): the magazine has to be held in place
+	xr_loadHold = 0;
+	if ( cl.snap.valid && ( cl.snap.ps.weapon == 8 || cl.snap.ps.weapon == 21 ) ) {
+		xr_loadHold = Cvar_Get( "vr_venomHold", "2000", CVAR_ARCHIVE )->integer;
+	}
+
+	// which holster the weapon in hand belongs to (the weapon banks of bg_misc.c)
+	xr_currentBank = 0;
+	if ( cl.snap.valid ) {
+		switch ( cl.snap.ps.weapon ) {
+		case 1: case 12:											xr_currentBank = 1; break;	// knife
+		case 2: case 13: case 30:									xr_currentBank = 2; break;	// Luger, Colt, akimbo
+		case 3: case 4: case 5: case 7: case 8: case 9: case 14: case 15: case 16: case 18:
+		case 19: case 20: case 21: case 23: case 24: case 25:		xr_currentBank = 3; break;	// the primary weapons
+		case 6: case 17:											xr_currentBank = 4; break;	// grenades
+		case 26: case 44: case 45:									xr_currentBank = 5; break;	// syringe, pliers, smoke grenade
+		case 27: case 32: case 33: case 43:							xr_currentBank = 6; break;	// ammo, dynamite, medkit
+		default: break;
+		}
+	}
+
+	// takes a magazine: the guns, not the flamethrower, the launchers or the like
+	xr_reloadable = 0;
+	if ( XR_Active() && cl.snap.valid && !CL_XRFlat() && cl.snap.ps.pm_type == PM_NORMAL && cl.snap.ps.stats[STAT_HEALTH] > 0 ) {
+		switch ( cl.snap.ps.weapon ) {
+		case 2: case 13:										// Luger, Colt
+		case 3: case 4: case 5: case 8: case 14: case 15: case 16:	// MP40, Mauser, FG42, Venom, Thompson, Garand, BAR
+		case 19: case 20: case 21: case 23: case 24: case 25:	// sniper rifle, snooperscope, Venom (full), FG42 scope, BAR (2), Sten
+			xr_reloadable = 1;
+			break;
+		default:
+			break;
+		}
+	}
+}
+
+
+/*
+==================
+CL_XRHandGestures
+
+VR gestures that turn into game commands.
+- The grenade pouch (a grab at the left hip): select the grenades; after the throw, go back to the weapon held before.
+- The magazine pouch brought to the weapon: reload.
+- Letting go of a grenade: send how fast the hand was moving (vrth), peak speed over the last moment, times vr_throwGain,
+  so the grenade leaves the hand the way the hand was going.  The server adds the player's own velocity.
+==================
+*/
+#define XR_HIST 16
+
+static void CL_XRHandGestures( const usercmd_t *cmd ) {
+	static struct { int t; vec3_t p; } hist[XR_HIST];
+	static int hn, histCount;
+	static qboolean wasAtk, fromPouch;
+	static int reloadOffAt, returnAt, dropOffAt;
+	qboolean atk = ( cmd->buttons & BUTTON_ATTACK ) ? qtrue : qfalse;
+	qboolean grenade, live;
+	int now = cls.realtime, ev, bank, i, wp;
+
+	live = ( XR_Active() && cl.snap.valid && !CL_XRFlat() && xr_hand.valid ) ? qtrue : qfalse;
+	wp = cl.snap.valid ? cl.snap.ps.weapon : 0;
+	grenade = ( wp == 6 || wp == 17 || wp == 45 ) ? qtrue : qfalse;		// grenade, pineapple, smoke grenade
+
+	if ( reloadOffAt && now >= reloadOffAt ) {
+		Cbuf_AddText( "-reload\n" );
+		reloadOffAt = 0;
+	}
+	if ( dropOffAt && now >= dropOffAt ) {
+		Cbuf_AddText( "-dropweapon\n" );
+		dropOffAt = 0;
+	}
+	if ( !live ) {
+		wasAtk = qfalse;
+		histCount = 0;
+		returnAt = 0;
+		fromPouch = qfalse;
+		return;
+	}
+
+	// a rifle that has a scoped form (the Mauser, the Garand, the FG42): brought up to the eye, its scope comes up;
+	// lowered, it goes back to the plain rifle.  vr_autoScope 0 turns it off.
+	{
+		static int raisedSince, loweredSince, lastToggle;
+		int alt = ( wp == 4 ) ? 19 : ( wp == 19 ) ? 4 : ( wp == 15 ) ? 20 : ( wp == 20 ) ? 15 : ( wp == 5 ) ? 23 : ( wp == 23 ) ? 5 : 0;
+		qboolean scoped = ( wp == 19 || wp == 20 || wp == 23 ) ? qtrue : qfalse;
+
+		if ( !alt || !Cvar_Get( "vr_autoScope", "1", CVAR_ARCHIVE )->integer ) {
+			raisedSince = loweredSince = 0;
+		} else if ( xr_gunRaised ) {
+			loweredSince = 0;
+			if ( !raisedSince ) {
+				raisedSince = now;
+			}
+			if ( !scoped && now - raisedSince > 150 && now - lastToggle > 1500 ) {
+				Cbuf_AddText( "weapalt\n" );
+				lastToggle = now;
+			}
+		} else {
+			raisedSince = 0;
+			if ( !loweredSince ) {
+				loweredSince = now;
+			}
+			if ( scoped && now - loweredSince > 700 && now - lastToggle > 1500 ) {
+				Cbuf_AddText( "weapalt\n" );
+				lastToggle = now;
+			}
+		}
+	}
+
+	// where the hand has been
+	VectorCopy( xr_hand.offset, hist[hn % XR_HIST].p );
+	hist[hn % XR_HIST].t = now;
+	hn++;
+	if ( histCount < XR_HIST ) {
+		histCount++;
+	}
+
+	// the holsters: one weapon is out at a time, grabbing another holster swaps it in
+	bank = XR_TakeBank();
+	if ( bank && cl.snap.ps.stats[STAT_HEALTH] > 0 ) {
+		if ( bank != xr_currentBank ) {
+			Cbuf_AddText( va( "weaponbank %d\n", bank ) );
+			fromPouch = ( bank == 4 ) ? qtrue : qfalse;
+			returnAt = 0;
+			XR_Haptic( 1, 0.5f, 0.05f );
+		} else {
+			XR_Haptic( 1, 0.15f, 0.03f );	// already holding that one
+		}
+	}
+
+	// the magazine pouch
+	ev = XR_TakeEvents();
+	if ( ( ev & XR_EVT_DROP ) && xr_currentBank == 3 && cl.snap.ps.stats[STAT_HEALTH] > 0 ) {
+		Cbuf_AddText( "+dropweapon\n" );		// the game's own drop: it decides what can be dropped
+		dropOffAt = now + 150;
+	}
+	if ( ( ev & XR_EVT_RELOAD ) && cl.snap.ps.stats[STAT_HEALTH] > 0 ) {
+		if ( CL_XRServerInstantReload() ) {
+			CL_AddReliableCommand( "vrreload", qfalse );		// the magazine is in: the server fills the weapon at once
+		} else {
+			Cbuf_AddText( "+reload\n" );						// an older server: the normal reload
+			reloadOffAt = now + 150;
+		}
+	}
+
+	// a grenade let go
+	if ( wasAtk && !atk && grenade && cl.snap.ps.stats[STAT_HEALTH] > 0 ) {
+		vec3_t best = { 0, 0, 0 };
+		float bestSpeed = 0, gain = Cvar_Get( "vr_throwGain", "3.5", CVAR_ARCHIVE )->value;
+		int newest = ( hn - 1 ) % XR_HIST;
+
+		for ( i = 1; i < histCount; i++ ) {
+			int j = ( ( hn - 1 - i ) % XR_HIST + XR_HIST ) % XR_HIST;
+			int dt = hist[newest].t - hist[j].t;
+			vec3_t v;
+			float sp;
+
+			if ( dt > 150 ) {
+				break;
+			}
+			if ( dt < 25 ) {
+				continue;
+			}
+			VectorSubtract( hist[newest].p, hist[j].p, v );
+			VectorScale( v, 1000.0f / dt, v );
+			sp = VectorLength( v );
+			if ( sp > bestSpeed ) {
+				bestSpeed = sp;
+				VectorCopy( v, best );
+			}
+		}
+		VectorScale( best, gain, best );
+		CL_AddReliableCommand( va( "vrth %d %d %d", (int)best[0], (int)best[1], (int)best[2] ), qfalse );
+		if ( Cvar_VariableIntegerValue( "vr_debug" ) ) {
+			Com_Printf( "[xr] throw hand=%.0f u/s sent=%.0f u/s\n", bestSpeed, bestSpeed * gain );
+		}
+		if ( fromPouch ) {
+			returnAt = now + 900;	// back to the weapon held before, once the throw is out
+			fromPouch = qfalse;
+		}
+	}
+	wasAtk = atk;
+
+	if ( returnAt && now >= returnAt ) {
+		returnAt = 0;
+		if ( grenade ) {
+			Cbuf_AddText( "weaplastused\n" );
+		}
+	}
+}
+
+/*
+==================
+CL_XRPublishMuzzle
+
+Tell cgame where the muzzle is in the world (vr_muzzleWorld), so the tracer, and anything else that starts at the
+gun, starts at the barrel and not at the player's eye.  Cleared when the weapon isn't in play.
+==================
+*/
+static void CL_XRPublishMuzzle( void ) {
+	static qboolean wasSet;
+	vec3_t eye, m;
+	int i;
+
+	if ( !XR_Active() || !xr_hand.valid || !cl.snap.valid || CL_XRFlat() ) {
+		if ( wasSet ) {
+			Cvar_Set( "vr_muzzleWorld", "" );
+			wasSet = qfalse;
+		}
+		return;
+	}
+	VectorCopy( cl.cgameClientLerpOrigin, eye );
+	if ( VectorLength( eye ) == 0.0f ) {
+		VectorCopy( cl.snap.ps.origin, eye );
+		eye[2] += cl.snap.ps.viewheight;
+	}
+	VectorAdd( eye, xr_hand.offset, m );
+	for ( i = 0; i < 3; i++ ) {
+		VectorMA( m, xr_muzzleHand[i], xr_hand.axis[i], m );
+	}
+	Cvar_Get( "vr_muzzleWorld", "", CVAR_TEMP );
+	Cvar_Set( "vr_muzzleWorld", va( "%.2f %.2f %.2f", m[0], m[1], m[2] ) );
+	wasSet = qtrue;
+}
+
+/*
+==================
+CL_XRPublishOverlay
+
+Tell cgame where both hands and every holster are in the world (vr_overlay), so it can draw them: a glow on each hand and
+the weapon you own at each holster.  Format: head yaw, left hand x y z and its state (0 open, 1 squeezed, 2 holding the
+weapon), right hand x y z, then x y z radius bank for each holster.  vr_overlay_show 0 hides it all.  Cleared when the
+weapon isn't in play.
+==================
+*/
+static void CL_XRPublishOverlay( void ) {
+	static qboolean wasSet;
+	char buf[640];
+	float hol[XR_NUM_HOLSTERS][5], yaw;
+	vec3_t eye, l, r, gf, gu, ghost, lf;
+	int state, optic, i;
+
+	if ( !XR_Active() || !cl.snap.valid || CL_XRFlat() || !Cvar_Get( "vr_overlay_show", "1", CVAR_ARCHIVE )->integer ||
+		 !XR_GetOverlay( &yaw, l, r, gf, gu, ghost, lf, &state, &optic, hol ) ) {
+		if ( wasSet ) {
+			Cvar_Set( "vr_overlay", "" );
+			Cvar_Set( "vr_holsters", "" );
+			wasSet = qfalse;
+		}
+		return;
+	}
+	VectorCopy( cl.cgameClientLerpOrigin, eye );
+	if ( VectorLength( eye ) == 0.0f ) {
+		VectorCopy( cl.snap.ps.origin, eye );
+		eye[2] += cl.snap.ps.viewheight;
+	}
+	// yaw, left hand (x y z, state), right hand x y z, the weapon's forward and up, the load progress, the magazine spot,
+	// the left hand's forward, and whether the binoculars are up
+	Com_sprintf( buf, sizeof( buf ), "%.0f %.2f %.2f %.2f %d %.2f %.2f %.2f %.4f %.4f %.4f %.2f %.4f %.4f %.4f %.2f %.2f %.2f %.4f %.4f %.4f %d", yaw,
+				 eye[0] + l[0], eye[1] + l[1], eye[2] + l[2], state, eye[0] + r[0], eye[1] + r[1], eye[2] + r[2], gf[0], gf[1], gf[2], xr_loadProgress,
+				 gu[0], gu[1], gu[2], eye[0] + ghost[0], eye[1] + ghost[1], eye[2] + ghost[2], lf[0], lf[1], lf[2], optic );
+	Cvar_Get( "vr_overlay", "", CVAR_TEMP );
+	Cvar_Set( "vr_overlay", buf );
+
+	// the holsters in a second cvar: a cvar's string is limited to 255 characters
+	buf[0] = 0;
+	for ( i = 0; i < XR_NUM_HOLSTERS; i++ ) {
+		Q_strcat( buf, sizeof( buf ), va( "%s%.0f %.0f %.0f %.1f %d", i ? " " : "", eye[0] + hol[i][0], eye[1] + hol[i][1], eye[2] + hol[i][2],
+										  hol[i][3], (int)hol[i][4] ) );
+	}
+	Cvar_Get( "vr_holsters", "", CVAR_TEMP );
+	Cvar_Set( "vr_holsters", buf );
+	wasSet = qtrue;
+}
+
+/*
+==================
+CL_XRDebug
+
+vr_debug 1: log every change of the fire button and, while it is held, the trigger and the weapon's state four times
+a second ("[xr] fire ...", to the log).  For chasing a weapon that stops firing while the trigger is held down.
+==================
+*/
+static void CL_XRDebug( const usercmd_t *cmd ) {
+	static qboolean wasAtk;
+	static int lastLog;
+	qboolean atk = ( cmd->buttons & BUTTON_ATTACK ) ? qtrue : qfalse;
+	int now = cls.realtime;
+
+	if ( !Cvar_VariableIntegerValue( "vr_debug" ) || !XR_Active() ) {
+		wasAtk = qfalse;
+		return;
+	}
+	if ( atk != wasAtk || ( atk && now - lastLog >= 250 ) ) {
+		// the rounds left (clip and reserve, summed over every weapon so no clip numbering is assumed): they fall while
+		// the gun really fires, so a gun that "stops" but keeps losing rounds only looks stopped (animation, sound, flash)
+		int i, clips = 0, spare = 0;
+
+		for ( i = 0; i < (int)( sizeof( cl.snap.ps.ammoclip ) / sizeof( cl.snap.ps.ammoclip[0] ) ); i++ ) {
+			clips += cl.snap.ps.ammoclip[i];
+		}
+		for ( i = 0; i < (int)( sizeof( cl.snap.ps.ammo ) / sizeof( cl.snap.ps.ammo[0] ) ); i++ ) {
+			spare += cl.snap.ps.ammo[i];
+		}
+		Com_Printf( "[xr] fire pitch=%.1f yaw=%.1f kick=%.2f atk=%d trig=%d wp=%d wstate=%d wdelay=%d wtime=%d wb=%d clip=%d spare=%d msec=%d t=%d ef=%x ctime=%d now=%d\n", cl.viewangles[PITCH], cl.viewangles[YAW], cl_recoilPitch->value, atk, XR_PadAxis( 5 ),
+					cl.snap.ps.weapon, cl.snap.ps.weaponstate, cl.snap.ps.weaponDelay, cl.snap.ps.weaponTime, cmd->wbuttons,
+					clips, spare, cls.frametime, now, cl.snap.ps.eFlags, cl.snap.ps.classWeaponTime, cl.snap.serverTime );
+		lastLog = now;
+	}
+	wasAtk = atk;
+}
+
+/*
+==================
 CL_XRSendMuzzle
 
 VR: tell the server where the weapon's muzzle is (relative to the eye, in world axes) so it can fire from there,
@@ -1618,9 +2038,7 @@ static void CL_XRSendMuzzle( const usercmd_t *cmd ) {
 		return;
 	}
 
-	loc[0] = Cvar_Get( "vr_gunx", "0", CVAR_ARCHIVE )->value + Cvar_Get( "vr_muzzlefwd", "18", CVAR_ARCHIVE )->value;
-	loc[1] = Cvar_Get( "vr_guny", "0", CVAR_ARCHIVE )->value;
-	loc[2] = Cvar_Get( "vr_gunz", "0", CVAR_ARCHIVE )->value;
+	VectorCopy( xr_muzzleHand, loc );
 	VectorCopy( xr_hand.offset, ofs );
 	for ( i = 0; i < 3; i++ ) {
 		VectorMA( ofs, loc[i], xr_hand.axis[i], ofs );
@@ -1674,6 +2092,8 @@ usercmd_t CL_CreateCmd( void ) {
 
 #ifdef __ANDROID__
 	// VR: the right controller aims, the head sets the walking direction
+	CL_XRUpdateMuzzle();
+	CL_XRUpdateHolding();
 	XR_ApplyAim( cl.viewangles, oldAngles[YAW], cl.snap.valid ? SHORT2ANGLE( cl.snap.ps.delta_angles[YAW] ) : 0,
 				 cl.snap.valid ? SHORT2ANGLE( cl.snap.ps.delta_angles[PITCH] ) : 0, cl.snap.valid && !CL_XRFlat(),
 				 &cmd.forwardmove, &cmd.rightmove );
@@ -1682,6 +2102,10 @@ usercmd_t CL_CreateCmd( void ) {
 	} else {
 		CL_XRCorrectAim();				// it fires from the eye: aim the eye at what the barrel points at
 	}
+	CL_XRPublishMuzzle();
+	CL_XRPublishOverlay();
+	CL_XRHandGestures( &cmd );
+	CL_XRDebug( &cmd );
 #endif
 
 	// check to make sure the angles haven't wrapped (the drone's flip
@@ -1694,6 +2118,13 @@ usercmd_t CL_CreateCmd( void ) {
 
 	// RF, set the kickAngles so aiming is effected
 	recoilAdd = cl_recoilPitch->value;
+#ifdef __ANDROID__
+	// VR: the aim is the controller's, read afresh every frame, so a kick added here would move the bullets and not the
+	// gun: every shot would go a little high.  The weapon kicks in the hand's own view instead.
+	if ( XR_Active() && cl.snap.valid && !CL_XRFlat() ) {
+		recoilAdd = 0;
+	}
+#endif
 	if ( fabs( cl.viewangles[PITCH] + recoilAdd ) < 40 ) {
 		cl.viewangles[PITCH] += recoilAdd;
 	}

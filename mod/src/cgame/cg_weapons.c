@@ -2377,6 +2377,17 @@ static void CG_VRScopeOnGun( const vec3_t muzzle, const vec3_t fwd, const vec3_t
 		ringOn = ( near && ( ringOn ? ( dist < 24.0f && cosEye < -0.65f ) : ( dist < 18.0f && cosEye < -0.8f ) ) ) ? qtrue : qfalse;
 		atEye = ( ringOn && CG_VRCvarFloat( "vr_scopeFull", 0.0f ) > 0.0f ) ? qtrue : qfalse;		// off unless asked for: vr_scopeFull 1
 	}
+	{
+		// The rifle itself is not drawn once the scope is right at the eye (a model cannot be faded, and the whole unbroken
+		// rifle seen through the lens looks odd): in at 9 units (about 26 cm) and 32 degrees of the axis, out past 12 or 45.
+		static qboolean closeOn;
+		float cosEye2 = DotProduct( d, fwd );
+
+		closeOn = ( near && ( closeOn ? ( dist < 12.0f && cosEye2 < -0.7f ) : ( dist < 9.0f && cosEye2 < -0.85f ) ) ) ? qtrue : qfalse;
+		if ( closeOn ) {
+			vrHideGunFrame = cg.clientFrame;
+		}
+	}
 	if ( atEye ) {
 		// the scope is at the eye: the lens grows to fill a fixed part of the view (so there is a picture to aim by, whatever
 		// the eye relief), a black ring round it shuts out the rest, and the rifle itself is not drawn

@@ -201,7 +201,7 @@
       #touchEdit .teBox.sel { border: 3px solid #ffc84f; }
       #touchEdit .teBar { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); width: 340px; max-width: 70vw; box-sizing: border-box; padding: 4px 8px;
         display: flex; align-items: center; gap: 8px; border-radius: 6px; background: rgba(0,0,0,0.9); border: 2px solid rgba(255,255,255,0.35); color: #fff; font: 600 14px sans-serif; }
-      #touchEdit .teBar .teLabel { flex: 1; text-align: center; color: rgba(255,255,255,0.55); }
+      #touchEdit .teBar .teLabel { flex: 1; text-align: center; white-space: nowrap; font-size: 13px; color: rgba(255,255,255,0.55); }
       #touchEdit .teBar .teLabel.on { color: #ffc84f; }
       #touchEdit .teBar button { height: 38px; border: 0; border-radius: 4px; background: rgb(78,100,150); color: #fff; font: bold 14px sans-serif; padding: 0 10px; touch-action: manipulation; }
       #touchEdit .teBar button.teStep { width: 38px; border-radius: 50%; font-size: 22px; padding: 0; }
@@ -2758,10 +2758,12 @@
       function editOpen() {
         editing = true; sel = -1;
         tp.classList.remove('show'); root.classList.add('editing'); te.classList.add('show');
+        document.getElementById('tcScope').innerHTML = 'Scope<br>Binoc';    // Scope and Binoc share a spot: one button stands for both while editing
         layoutLoad(); layoutApply(); editRefresh();
       }
       function editClose() {
         editing = false; te.classList.remove('show'); root.classList.remove('editing');
+        document.getElementById('tcScope').textContent = 'Scope';
         call('wasm_flush_config', null, [], []);
         tp.classList.add('show');
       }

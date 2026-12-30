@@ -125,8 +125,15 @@ static float TouchClamp( float lo, float v, float hi ) {
 	return v < lo ? lo : ( v > hi ? hi : v );
 }
 
+static qboolean editOpen;               // the layout editor is up (below)
+
 static qboolean TouchBtnVisible( int i ) {
 	const playerState_t *ps;
+
+	// in the layout editor the class buttons are shown (Scope and Binoc share one spot: one combined button stands for both)
+	if ( editOpen && ( i == TB_SCOPE || i == TB_BINOC ) ) {
+		return i == TB_SCOPE;
+	}
 
 	if ( i != TB_SCOPE && i != TB_BINOC ) {
 		return qtrue;
@@ -420,7 +427,6 @@ static int panelFinger = -1, panelDrag = -1;
 static float pnX, pnY, pnW, pnH;                                    // the panel
 static float pnTrX0, pnTrX1, pnRowY[PS_COUNT], pnRowH, pnBtn;       // slider tracks, row geometry, -/+ button size
 static float pnResetX, pnEditX, pnDoneX, pnBtnY, pnBtnW, pnBtnH;    // the three buttons at the bottom
-static qboolean editOpen;                                           // the layout editor (below) is up
 static void TouchEditOpen( void );
 
 qboolean CL_TouchPanelOpen( void ) {
@@ -1104,6 +1110,13 @@ static void TouchDrawControls( void ) {
 			continue;
 		}
 		re.SetColor( textColA );
+		if ( editOpen && i == TB_SCOPE ) {
+			float ts = btnR[i] * 2.0f * 0.8f / 5.0f;
+
+			TouchText( btnX[i], btnY[i] - btnR[i] * 0.28f, ts > maxSize ? maxSize : ts, "Scope" );
+			TouchText( btnX[i], btnY[i] + btnR[i] * 0.28f, ts > maxSize ? maxSize : ts, "Binoc" );
+			continue;
+		}
 		TouchText( btnX[i], btnY[i], size > maxSize ? maxSize : size, tbDefs[i].label );
 	}
 	re.SetColor( NULL );

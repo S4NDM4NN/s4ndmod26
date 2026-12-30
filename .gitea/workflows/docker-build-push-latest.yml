@@ -241,8 +241,35 @@ jobs:
             --build-arg VERSION="$GAME_VERSION" --build-arg CACHE_BUST="${{ github.sha }}" \
             --secret id=play_keystore,src="$D/upload.jks" --secret id=play_keyenv,src="$D/upload.env" .
           ls -la "$D/out"
+          # the signed APK is kept for the Meta Quest step below (the signed files hold no secret; the key and the service
+          # account are removed with $D)
+          rm -rf "$RUNNER_TEMP/android-out"; mkdir -p "$RUNNER_TEMP/android-out"
+          cp "$D/out/s4ndmod26-quest.apk" "$RUNNER_TEMP/android-out/"
           PLAY_SERVICE_ACCOUNT_FILE="$D/service-account.json" PLAY_RELEASE_NOTES="S4NDMoD $GAME_VERSION" \
             tools/ci/play-publish.sh upload "$D/out/s4ndmod26.aab" "$GAME_VERSION"
+
+      # Meta Horizon Store (Quest): the Quest-manifest, release-signed APK the step above built goes to the alpha channel (promotion to
+      # the store is a separate step: tools/ci/meta-publish.sh promote).  Needs the Play step to have built it, so it
+      # is skipped with it, and when the Meta secrets are not set.
+      - name: Upload the Quest build to Meta (alpha channel)
+        if: gitea.event_name == 'push' && env.BUILD_GAME == '1'
+        env:
+          META_APP_ID: ${{ secrets.META_APP_ID }}
+          META_APP_SECRET: ${{ secrets.META_APP_SECRET }}
+        run: |
+          set -eu
+          APK="$RUNNER_TEMP/android-out/s4ndmod26-quest.apk"
+          trap 'rm -rf "$RUNNER_TEMP/android-out"' EXIT
+          if [ -z "$META_APP_ID" ] || [ -z "$META_APP_SECRET" ]; then
+            echo "Meta secrets are not set; skipping the Meta upload"
+            exit 0
+          fi
+          if [ ! -s "$APK" ]; then
+            echo "No release-signed APK was built (the Play step was skipped); skipping the Meta upload"
+            exit 0
+          fi
+          echo "::add-mask::$META_APP_SECRET"
+          META_NOTES="S4NDMoD $GAME_VERSION" tools/ci/meta-publish.sh upload "$APK" "$GAME_VERSION"
 
       # Everything above piles up on the runner's shared Docker daemon (Unraid host) across every push, so drop
       # the tags once pushed (the build cache stays).

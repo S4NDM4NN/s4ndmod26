@@ -68,7 +68,10 @@ static float idleBaseX, idleBaseY;
 // Button groups: the right thumb's, the left thumb's, the top menu row.  The player can move each one and size it on its own
 // (the layout editor below); the setting is the cvar cl_touchLayout: "dx dy size" for each group in that order, dx/dy as a
 // share of the screen's width/height from where the group sits by default, size a multiplier on top of cl_touchScale.
-enum { GR_RIGHT, GR_LEFT, GR_TOP, GR_COUNT, GR_FREE = GR_COUNT };
+// Three groups come with the template; the player's own (GR_CUSTOM...) are made by dropping a button in empty space, and go away
+// when their last button leaves.  GR_FREE is only the state of a button in the air (or when every custom slot is taken).
+enum { GR_RIGHT, GR_LEFT, GR_TOP, GR_CUSTOM, GR_COUNT = GR_CUSTOM + 3, GR_FREE = GR_COUNT };
+static float grAnx[GR_COUNT], grAny[GR_COUNT];                      // a custom group scales about this point (screen shares); the built-in ones about their corner
 static float grDx[GR_COUNT], grDy[GR_COUNT], grS[GR_COUNT];         // as laid out this frame (offsets after the on-screen clamp)
 static float grBox[GR_COUNT][4];                                    // each group's bounds on screen: x0 y0 x1 y1
 static qboolean grHas[GR_COUNT];                                    // the group has a member (an empty group has no outline)
@@ -147,16 +150,67 @@ static void TouchButtonsStore( void ) {
 	Cvar_Set( "cl_touchButtons", out );
 }
 
+// cl_touchGroups: the player's own groups, "g:ax,ay,dx,dy,size" each (thousandths of the screen; size in tenths)
+static void TouchGroupsLoad( void ) {
+	char buf[256], *tok, *save = NULL;
+	int i;
+
+	for ( i = GR_CUSTOM; i < GR_COUNT; i++ ) {
+		grDx[i] = grDy[i] = 0.0f;
+		grS[i] = 1.0f;
+		grAnx[i] = grAny[i] = 0.5f;
+	}
+	Q_strncpyz( buf, Cvar_VariableString( "cl_touchGroups" ), sizeof( buf ) );
+	for ( tok = strtok_r( buf, " ", &save ); tok; tok = strtok_r( NULL, " ", &save ) ) {
+		int g, ax, ay, dx, dy, sz;
+
+		if ( sscanf( tok, "%d:%d,%d,%d,%d,%d", &g, &ax, &ay, &dx, &dy, &sz ) != 6 || g < GR_CUSTOM || g >= GR_COUNT ) {
+			continue;
+		}
+		grAnx[g] = TouchClampF( 0.0f, ax / 1000.0f, 1.0f );
+		grAny[g] = TouchClampF( 0.0f, ay / 1000.0f, 1.0f );
+		grDx[g] = TouchClampF( -1.0f, dx / 1000.0f, 1.0f );
+		grDy[g] = TouchClampF( -1.0f, dy / 1000.0f, 1.0f );
+		grS[g] = TouchClampF( 0.6f, sz / 10.0f, 1.4f );
+	}
+}
+
+static void TouchGroupsStore( void ) {
+	char out[256] = "";
+	int g, i;
+
+	for ( g = GR_CUSTOM; g < GR_COUNT; g++ ) {
+		const char *t;
+		qboolean used = qfalse;
+
+		for ( i = 0; i < TB_COUNT; i++ ) {
+			if ( btnG[i] == g ) {
+				used = qtrue;
+			}
+		}
+		if ( !used ) {
+			continue;
+		}
+		t = va( "%d:%d,%d,%d,%d,%d ", g, (int)floorf( grAnx[g] * 1000.0f + 0.5f ), (int)floorf( grAny[g] * 1000.0f + 0.5f ),
+			(int)floorf( grDx[g] * 1000.0f + 0.5f ), (int)floorf( grDy[g] * 1000.0f + 0.5f ), (int)floorf( grS[g] * 10.0f + 0.5f ) );
+		if ( strlen( out ) + strlen( t ) < sizeof( out ) ) {
+			Q_strcat( out, sizeof( out ), t );
+		}
+	}
+	Cvar_Set( "cl_touchGroups", out );
+}
+
 static void TouchLayoutLoad( void ) {
 	float v[9];
 	int i, n = sscanf( Cvar_VariableString( "cl_touchLayout" ), "%f %f %f %f %f %f %f %f %f",
 		&v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7], &v[8] );
 
-	for ( i = 0; i < GR_COUNT; i++ ) {
+	for ( i = 0; i < GR_CUSTOM; i++ ) {
 		grDx[i] = n == 9 ? TouchClampF( -1.0f, v[i * 3], 1.0f ) : 0.0f;
 		grDy[i] = n == 9 ? TouchClampF( -1.0f, v[i * 3 + 1], 1.0f ) : 0.0f;
 		grS[i]  = n == 9 ? TouchClampF( 0.6f, v[i * 3 + 2], 1.4f ) : 1.0f;
 	}
+	TouchGroupsLoad();
 }
 static float touchAlpha = 1.0f;         // cl_touchAlpha: opacity of everything drawn
 
@@ -263,7 +317,7 @@ static void TouchLayout( void ) {
 			btnDefX[i] = btnX[i];
 			btnDefY[i] = btnY[i];
 			btnDefR[i] = btnR[i];
-			if ( btnG[i] == GR_FREE ) {
+			if ( btnG[i] >= GR_CUSTOM ) {              // (in a custom group or free: where it is, not an offset)
 				btnX[i] = btnOx[i] * lyW;
 				btnY[i] = btnOy[i] * lyH;
 			} else {
@@ -283,6 +337,11 @@ static void TouchLayout( void ) {
 		TouchLayoutLoad();
 		for ( g = 0; g < GR_COUNT; g++ ) {
 			float ax = ( g == GR_RIGHT ) ? lyW : 0.0f, ay = ( g == GR_TOP ) ? 0.0f : lyH;
+
+			if ( g >= GR_CUSTOM ) {
+				ax = grAnx[g] * lyW;
+				ay = grAny[g] * lyH;
+			}
 			float k = scale * grS[g], x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f, ox, oy, sx = 0.0f, sy = 0.0f, sr = 0.0f;
 
 			for ( i = 0; i < TB_COUNT; i++ ) {
@@ -637,6 +696,8 @@ static void TouchPanelEvent( int type, int id, float x, float y ) {
 				PanelSet( i, psDefs[i].def );
 			}
 			Cvar_Set( "cl_touchLayout", GR_DEFAULT );
+			Cvar_Set( "cl_touchButtons", "" );
+			Cvar_Set( "cl_touchGroups", "" );
 		} else if ( InRect( x, y, pnEditX, pnBtnY, pnBtnW, pnBtnH ) ) {
 			TouchEditOpen();
 		} else if ( InRect( x, y, pnDoneX, pnBtnY, pnBtnW, pnBtnH ) ) {
@@ -749,6 +810,7 @@ static void TouchEditLayout( void ) {
 
 static void TouchLayoutStore( void ) {
 	Cvar_Set( "cl_touchLayout", va( "%g %g %g %g %g %g %g %g %g", grDx[0], grDy[0], grS[0], grDx[1], grDy[1], grS[1], grDx[2], grDy[2], grS[2] ) );
+	TouchGroupsStore();
 }
 
 static void TouchEditOpen( void ) {
@@ -831,6 +893,7 @@ static void TouchEditEvent( int type, int id, float x, float y ) {
 			} else if ( InRect( x, y, edResetX, by, edBtnW, edBtn ) ) {
 				Cvar_Set( "cl_touchLayout", GR_DEFAULT );
 				Cvar_Set( "cl_touchButtons", "" );
+				Cvar_Set( "cl_touchGroups", "" );
 			} else if ( InRect( x, y, edDoneX, by, edBtnW, edBtn ) ) {
 				editOpen = qfalse;
 				panelOpen = qtrue;
@@ -923,19 +986,38 @@ static void TouchEditEvent( int type, int id, float x, float y ) {
 			int tg = TouchFrozenGroupAt( btnX[editDragBtn], btnY[editDragBtn] );
 
 			if ( tg >= 0 && btnG[editDragBtn] == GR_FREE ) {
-				// join that group: an offset from the button's default spot, in the group's own (unscaled) space, that puts it where it is now
+				// join that group, where it is now: in the group's own (unscaled) space, as an offset from the button's default spot
+				// (a built-in group) or as a position (a custom one)
 				float k = grK[tg] > 0.01f ? grK[tg] : 1.0f;
 				float ux = ( btnX[editDragBtn] - grOxPx[tg] - grAx[tg] ) / k + grAx[tg];
 				float uy = ( btnY[editDragBtn] - grOyPx[tg] - grAy[tg] ) / k + grAy[tg];
 
 				btnG[editDragBtn] = tg;
-				btnOx[editDragBtn] = ( ux - btnDefX[editDragBtn] ) / lyW;
-				btnOy[editDragBtn] = ( uy - btnDefY[editDragBtn] ) / lyH;
+				if ( tg >= GR_CUSTOM ) {
+					btnOx[editDragBtn] = ux / lyW;
+					btnOy[editDragBtn] = uy / lyH;
+				} else {
+					btnOx[editDragBtn] = ( ux - btnDefX[editDragBtn] ) / lyW;
+					btnOy[editDragBtn] = ( uy - btnDefY[editDragBtn] ) / lyH;
+				}
 			} else if ( btnG[editDragBtn] == GR_FREE ) {
-				btnOx[editDragBtn] = btnX[editDragBtn] / lyW;                // free: where it is
+				// dropped in empty space: it starts a group of its own, if a slot is free (else it just stays where it is)
+				int ng;
+
+				btnOx[editDragBtn] = btnX[editDragBtn] / lyW;
 				btnOy[editDragBtn] = btnY[editDragBtn] / lyH;
+				for ( ng = GR_CUSTOM; ng < GR_COUNT && frzHas[ng]; ng++ ) {
+				}
+				if ( ng < GR_COUNT ) {
+					btnG[editDragBtn] = ng;
+					grAnx[ng] = btnOx[editDragBtn];
+					grAny[ng] = btnOy[editDragBtn];
+					grDx[ng] = grDy[ng] = 0.0f;
+					grS[ng] = 1.0f;
+				}
 			}
 			TouchButtonsStore();
+			TouchGroupsStore();
 		}
 		editFinger = -1;
 		editDragBtn = -1;

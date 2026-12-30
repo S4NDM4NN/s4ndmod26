@@ -1794,7 +1794,7 @@ static void CL_XRHandGestures( const usercmd_t *cmd ) {
 			if ( !raisedSince ) {
 				raisedSince = now;
 			}
-			if ( !scoped && now - raisedSince > 300 && now - lastToggle > 1500 ) {
+			if ( !scoped && now - raisedSince > 150 && now - lastToggle > 1500 ) {
 				Cbuf_AddText( "weapalt\n" );
 				lastToggle = now;
 			}
@@ -1922,7 +1922,7 @@ static void CL_XRPublishMuzzle( void ) {
 		VectorMA( m, xr_muzzleHand[i], xr_hand.axis[i], m );
 	}
 	Cvar_Get( "vr_muzzleWorld", "", CVAR_TEMP );
-	Cvar_Set( "vr_muzzleWorld", va( "%.1f %.1f %.1f", m[0], m[1], m[2] ) );
+	Cvar_Set( "vr_muzzleWorld", va( "%.2f %.2f %.2f", m[0], m[1], m[2] ) );
 	wasSet = qtrue;
 }
 
@@ -1959,7 +1959,7 @@ static void CL_XRPublishOverlay( void ) {
 	}
 	// yaw, left hand (x y z, state), right hand x y z, the weapon's forward and up, the load progress, the magazine spot,
 	// the left hand's forward, and whether the binoculars are up
-	Com_sprintf( buf, sizeof( buf ), "%.0f %.1f %.1f %.1f %d %.1f %.1f %.1f %.2f %.2f %.2f %.2f %.2f %.2f %.2f %.1f %.1f %.1f %.2f %.2f %.2f %d", yaw,
+	Com_sprintf( buf, sizeof( buf ), "%.0f %.2f %.2f %.2f %d %.2f %.2f %.2f %.4f %.4f %.4f %.2f %.4f %.4f %.4f %.2f %.2f %.2f %.4f %.4f %.4f %d", yaw,
 				 eye[0] + l[0], eye[1] + l[1], eye[2] + l[2], state, eye[0] + r[0], eye[1] + r[1], eye[2] + r[2], gf[0], gf[1], gf[2], xr_loadProgress,
 				 gu[0], gu[1], gu[2], eye[0] + ghost[0], eye[1] + ghost[1], eye[2] + ghost[2], lf[0], lf[1], lf[2], optic );
 	Cvar_Get( "vr_overlay", "", CVAR_TEMP );

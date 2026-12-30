@@ -2368,7 +2368,7 @@ static void CG_VRScopeOnGun( const vec3_t muzzle, const vec3_t fwd, const vec3_t
 	VectorSubtract( cg.refdef.vieworg, c, d );
 	dist = VectorNormalize( d );
 	near = ( dist < 45.0f && DotProduct( d, fwd ) < -0.3f ) ? qtrue : qfalse;
-	if ( near && dist < 16.0f ) {
+	if ( near && dist < 12.0f && DotProduct( d, fwd ) < -0.85f ) {
 		// the scope is at the eye: the lens grows to fill a fixed part of the view (so there is a picture to aim by, whatever
 		// the eye relief), a black ring round it shuts out the rest, and the rifle itself is not drawn
 		int k;

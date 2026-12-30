@@ -1375,8 +1375,8 @@ static void updatePouches( void )
 			// the weapon brought up to the eye and pointed ahead: aiming (a scoped rifle then raises its scope)
 			float yaw = DEG2RAD( headYaw + xr_bodyYaw ), hx = cos( yaw ), hy2 = sin( yaw ), gl = sqrtf( xr_hand.axis[0][0] * xr_hand.axis[0][0] + xr_hand.axis[0][1] * xr_hand.axis[0][1] );
 
-			xr_gunRaised = ( p[0] > 0.04f && p[0] < 0.45f && fabsf( p[1] ) < 0.28f && p[2] > -0.14f && p[2] < 0.12f && gl > 0.3f &&
-							 ( xr_hand.axis[0][0] * hx + xr_hand.axis[0][1] * hy2 ) / gl > 0.8f ) ? qtrue : qfalse;
+			xr_gunRaised = ( p[0] > 0.0f && p[0] < 0.55f && fabsf( p[1] ) < 0.34f && p[2] > -0.2f && p[2] < 0.16f && gl > 0.3f &&
+							 ( xr_hand.axis[0][0] * hx + xr_hand.axis[0][1] * hy2 ) / gl > 0.65f ) ? qtrue : qfalse;
 		}
 
 		if( risingR && zone >= 0 && pad.trigger[1] < 0.3f )

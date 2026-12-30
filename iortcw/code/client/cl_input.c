@@ -2460,6 +2460,8 @@ CL_InitInput
 */
 void CL_InitInput( void ) {
 	Cmd_AddCommand( "centerview",IN_CenterView );
+	Cmd_AddCommand( "touchsettings", CL_TouchSettings_f );
+	Cvar_Get( "cl_touchPanelOpen", "0", CVAR_ROM );
 
 	Cmd_AddCommand( "+moveup",IN_UpDown );
 	Cmd_AddCommand( "-moveup",IN_UpUp );

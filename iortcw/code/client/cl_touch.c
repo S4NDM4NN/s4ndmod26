@@ -22,7 +22,7 @@ exactly as with a controller.  Everything here is in screen pixels (the renderer
 
 enum { OWN_NONE = 0, OWN_MOVE, OWN_LOOK, OWN_BTN };
 
-enum { TB_JUMP, TB_CROUCH, TB_RELOAD, TB_NEXT, TB_PREV, TB_LEANL, TB_LEANR, TB_USE, TB_MENU, TB_LIMBO, TB_SCORES, TB_DROP, TB_SCOPE, TB_BINOC, TB_COUNT };
+enum { TB_JUMP, TB_CROUCH, TB_RELOAD, TB_NEXT, TB_PREV, TB_LEANL, TB_LEANR, TB_USE, TB_MENU, TB_LIMBO, TB_SCORES, TB_DROP, TB_SCOPE, TB_BINOC, TB_SETTINGS, TB_COUNT };
 
 typedef struct {
 	const char *label;
@@ -47,6 +47,7 @@ static const tbDef_t tbDefs[TB_COUNT] = {
 	{ "Drop",   "+dropweapon", "-dropweapon", qtrue, qfalse },
 	{ "Scope",  "weapalt",    NULL,         qtrue,  qfalse },   // only with the Mauser (soldier)
 	{ "Binoc",  "+zoom",      "-zoom",      qtrue,  qfalse },   // only for the lieutenant
+	{ "Set",    "touchsettings", NULL,      qtrue,  qfalse },   // the touch settings panel (below)
 };
 
 typedef struct {
@@ -139,6 +140,7 @@ static void TouchLayout( void ) {
 	PLACE( TB_MENU,   12 * lyDp + sm * 0.5f, 12 * lyDp + sm * 0.5f, sm );
 	PLACE( TB_LIMBO,  22 * lyDp + sm * 1.5f, 12 * lyDp + sm * 0.5f, sm );
 	PLACE( TB_SCORES, 32 * lyDp + sm * 2.5f, 12 * lyDp + sm * 0.5f, sm );
+	PLACE( TB_SETTINGS, 42 * lyDp + sm * 3.5f, 12 * lyDp + sm * 0.5f, sm );
 	PLACE( TB_DROP,   lyW - 8 * v - sm * 0.5f, lyH - 70 * v - sm * 0.5f, sm );
 	// left side, beside Use: the left thumb scopes in, the right one fires
 	PLACE( TB_SCOPE,  28 * v + sm * 1.3f, lyH - 61 * v, sm );
@@ -303,6 +305,224 @@ static void TouchTuneAimAssist( void ) {
 	Cvar_Set( "cl_touchAimAssistTuned", "1" );
 }
 
+
+static void TouchText( float cx, float cy, float w, const char *s );
+static void TouchDisc( float cx, float cy, float r, const vec4_t color );
+static void TouchRing( float cx, float cy, float r, const vec4_t ring, const vec4_t fill );
+
+/* ---- the touch settings panel ----
+Opened by the Set button (top left) or the `touchsettings` command (Controls > Misc > Touch Controls...).  A translucent
+panel in the middle of the screen with big sliders for look sensitivity, button size and button opacity, over the real
+controls (still drawn, so a change is seen as it is made).  While it is open every touch goes to it and the game gets none.
+*/
+enum { PS_SENS, PS_SCALE, PS_ALPHA, PS_COUNT };
+
+static const struct {
+	const char *label, *cvar;
+	float lo, hi, def, step;
+	qboolean percent;
+} psDefs[PS_COUNT] = {
+	{ "Look sensitivity", "cl_touchLookSens", 0.05f, 0.6f, 0.2f, 0.01f, qfalse },
+	{ "Button size",      "cl_touchScale",    0.5f,  1.5f, 1.0f, 0.05f, qtrue  },
+	{ "Button opacity",   "cl_touchAlpha",    0.3f,  1.0f, 1.0f, 0.05f, qtrue  },
+};
+
+static qboolean panelOpen;
+static int panelFinger = -1, panelDrag = -1;
+static float pnX, pnY, pnW, pnH;                                    // the panel
+static float pnTrX0, pnTrX1, pnRowY[PS_COUNT], pnRowH, pnBtn;       // slider tracks, row geometry, -/+ button size
+static float pnResetX, pnDoneX, pnBtnY, pnBtnW, pnBtnH;             // the two buttons at the bottom
+
+qboolean CL_TouchPanelOpen( void ) {
+	return panelOpen;
+}
+
+static void TouchPanelLayout( void ) {
+	float d = lyDp, rowTop;
+	int i;
+
+	pnW = TouchClamp( 300.0f * d, lyW * 0.6f, 460.0f * d );
+	pnH = 262.0f * d;
+	if ( pnH > lyH - 8.0f * d ) {
+		pnH = lyH - 8.0f * d;
+	}
+	pnX = floorf( ( lyW - pnW ) * 0.5f );
+	pnY = floorf( ( lyH - pnH ) * 0.5f );
+	pnRowH = 52.0f * d;
+	pnBtn = 38.0f * d;
+	rowTop = pnY + 34.0f * d;
+	for ( i = 0; i < PS_COUNT; i++ ) {
+		pnRowY[i] = rowTop + i * pnRowH;
+	}
+	pnTrX0 = pnX + 14.0f * d + pnBtn + 8.0f * d + 15.0f * d;           // inset by the thumb's radius
+	pnTrX1 = pnX + pnW - 14.0f * d - pnBtn - 8.0f * d - 15.0f * d;
+	pnBtnW = ( pnW - 14.0f * d * 3.0f ) * 0.5f;
+	pnBtnH = 38.0f * d;
+	pnBtnY = pnY + pnH - 10.0f * d - pnBtnH;
+	pnResetX = pnX + 14.0f * d;
+	pnDoneX = pnX + pnW - 14.0f * d - pnBtnW;
+}
+
+static float PanelGet( int i ) {
+	return TouchClamp( psDefs[i].lo, Cvar_VariableValue( psDefs[i].cvar ), psDefs[i].hi );
+}
+
+static void PanelSet( int i, float v ) {
+	// snap to the slider's step so the cvar holds a tidy number
+	v = TouchClamp( psDefs[i].lo, v, psDefs[i].hi );
+	v = floorf( v / psDefs[i].step + 0.5f ) * psDefs[i].step;
+	Cvar_Set( psDefs[i].cvar, va( "%g", TouchClamp( psDefs[i].lo, v, psDefs[i].hi ) ) );
+}
+
+static qboolean InRect( float x, float y, float rx, float ry, float rw, float rh ) {
+	return x >= rx && x < rx + rw && y >= ry && y < ry + rh;
+}
+
+void CL_TouchPanelClose( void ) {
+	if ( !panelOpen ) {
+		return;
+	}
+	panelOpen = qfalse;
+	panelFinger = panelDrag = -1;
+	Cvar_Set( "cl_touchPanelOpen", "0" );
+}
+
+/*
+===============
+CL_TouchSettings_f
+
+`touchsettings`: opens the panel.  From the in-game menu the menu is closed first (the panel and the controls are what
+is wanted on screen); from the main menu it stays underneath.
+===============
+*/
+void CL_TouchSettings_f( void ) {
+	if ( panelOpen ) {
+		return;
+	}
+	if ( clc.state == CA_ACTIVE && uivm && ( Key_GetCatcher() & KEYCATCH_UI ) ) {
+		VM_Call( uivm, UI_SET_ACTIVE_MENU, UIMENU_NONE );
+	}
+	TouchReleaseAll();
+	panelOpen = qtrue;
+	panelFinger = panelDrag = -1;
+	Cvar_Set( "cl_touchPanelOpen", "1" );
+}
+
+static void TouchPanelEvent( int type, int id, float x, float y ) {
+	int i;
+
+	TouchLayout();
+	TouchPanelLayout();
+
+	if ( type == 0 ) {
+		if ( panelFinger >= 0 ) {
+			return;
+		}
+		panelFinger = id;
+		panelDrag = -1;
+		for ( i = 0; i < PS_COUNT; i++ ) {
+			float ty = pnRowY[i] + 22.0f * lyDp;       // the track line of the row
+
+			if ( InRect( x, y, pnX + 14.0f * lyDp, ty, pnBtn, pnBtn ) ) {            // minus
+				PanelSet( i, PanelGet( i ) - psDefs[i].step * ( psDefs[i].percent ? 1.0f : 2.0f ) );
+				return;
+			}
+			if ( InRect( x, y, pnX + pnW - 14.0f * lyDp - pnBtn, ty, pnBtn, pnBtn ) ) {   // plus
+				PanelSet( i, PanelGet( i ) + psDefs[i].step * ( psDefs[i].percent ? 1.0f : 2.0f ) );
+				return;
+			}
+			if ( InRect( x, y, pnTrX0 - 10.0f * lyDp, ty - 4.0f * lyDp, pnTrX1 - pnTrX0 + 20.0f * lyDp, pnBtn + 8.0f * lyDp ) ) {
+				panelDrag = i;
+				PanelSet( i, psDefs[i].lo + TouchClamp( 0.0f, ( x - pnTrX0 ) / ( pnTrX1 - pnTrX0 ), 1.0f ) * ( psDefs[i].hi - psDefs[i].lo ) );
+				return;
+			}
+		}
+		if ( InRect( x, y, pnResetX, pnBtnY, pnBtnW, pnBtnH ) ) {
+			for ( i = 0; i < PS_COUNT; i++ ) {
+				PanelSet( i, psDefs[i].def );
+			}
+		} else if ( InRect( x, y, pnDoneX, pnBtnY, pnBtnW, pnBtnH ) ) {
+			CL_TouchPanelClose();
+		}
+		return;
+	}
+	if ( id != panelFinger ) {
+		return;
+	}
+	if ( type == 1 && panelDrag >= 0 ) {
+		PanelSet( panelDrag, psDefs[panelDrag].lo + TouchClamp( 0.0f, ( x - pnTrX0 ) / ( pnTrX1 - pnTrX0 ), 1.0f ) *
+			( psDefs[panelDrag].hi - psDefs[panelDrag].lo ) );
+	}
+	if ( type == 2 ) {
+		panelFinger = panelDrag = -1;
+	}
+}
+
+static void TouchRect( float x, float y, float w, float h, const vec4_t color ) {
+	re.SetColor( color );
+	re.DrawStretchPic( x, y, w, h, 0, 0, 0, 0, cls.whiteShader );
+}
+
+static void TouchPanelDraw( void ) {
+	static const vec4_t bg = { 0, 0, 0, 0.90f }, edge = { 1, 1, 1, 0.35f }, white = { 1, 1, 1, 0.95f }, dim = { 1, 1, 1, 0.55f },
+		track = { 1, 1, 1, 0.25f }, fill = { 1, 0.78f, 0.31f, 0.9f }, btn = { 0.38f, 0.5f, 0.75f, 0.75f }, shade = { 0, 0, 0, 0.45f };
+	float d = lyDp, cw = 7.0f * d, savedAlpha = touchAlpha;
+	int i;
+
+	TouchLayout();
+	TouchPanelLayout();
+	touchAlpha = 1.0f;                                    // the panel itself ignores the opacity setting
+
+	if ( clc.state != CA_ACTIVE ) {                       // no game behind it: dim the menu
+		TouchRect( 0, 0, lyW, lyH, shade );
+	}
+	TouchRect( pnX - 2.0f, pnY - 2.0f, pnW + 4.0f, pnH + 4.0f, edge );
+	TouchRect( pnX, pnY, pnW, pnH, bg );
+	re.SetColor( white );
+	TouchText( pnX + pnW * 0.5f, pnY + 17.0f * d, cw * 1.15f, "Touch controls" );
+
+	for ( i = 0; i < PS_COUNT; i++ ) {
+		float v = PanelGet( i ), f = ( v - psDefs[i].lo ) / ( psDefs[i].hi - psDefs[i].lo );
+		float ty = pnRowY[i] + 22.0f * d, tcy = ty + pnBtn * 0.5f;
+		float tx = pnTrX0 + f * ( pnTrX1 - pnTrX0 );
+		const char *val = psDefs[i].percent ? va( "%d%%", (int)( v * 100.0f + 0.5f ) ) : va( "%.2f", v );
+		float th = 6.0f * d;
+
+		re.SetColor( white );
+		{
+			// label on the left, value on the right (TouchText centres on x)
+			float lx = pnX + 14.0f * d + strlen( psDefs[i].label ) * cw * 0.5f;
+			float vx = pnX + pnW - 14.0f * d - strlen( val ) * cw * 0.5f;
+
+			TouchText( lx, pnRowY[i] + 11.0f * d, cw, psDefs[i].label );
+			re.SetColor( fill );
+			TouchText( vx, pnRowY[i] + 11.0f * d, cw, val );
+		}
+		TouchRect( pnTrX0 - 15.0f * d, tcy - th * 0.5f, pnTrX1 - pnTrX0 + 30.0f * d, th, track );
+		TouchRect( pnTrX0, tcy - th * 0.5f, tx - pnTrX0, th, fill );
+		TouchDisc( tx, tcy, 15.0f * d, white );
+		// - and + buttons
+		TouchRing( pnX + 14.0f * d + pnBtn * 0.5f, tcy, pnBtn * 0.5f, dim, btn );
+		TouchRing( pnX + pnW - 14.0f * d - pnBtn * 0.5f, tcy, pnBtn * 0.5f, dim, btn );
+		{
+			// the font's hyphen is a dot: draw the signs
+			float mx = pnX + 14.0f * d + pnBtn * 0.5f, px = pnX + pnW - 14.0f * d - pnBtn * 0.5f, a = 7.0f * d, t = 2.0f * d;
+
+			TouchRect( mx - a, tcy - t, 2.0f * a, 2.0f * t, white );
+			TouchRect( px - a, tcy - t, 2.0f * a, 2.0f * t, white );
+			TouchRect( px - t, tcy - a, 2.0f * t, 2.0f * a, white );
+		}
+	}
+
+	TouchRect( pnResetX, pnBtnY, pnBtnW, pnBtnH, btn );
+	TouchRect( pnDoneX, pnBtnY, pnBtnW, pnBtnH, btn );
+	re.SetColor( white );
+	TouchText( pnResetX + pnBtnW * 0.5f, pnBtnY + pnBtnH * 0.5f, cw * 1.15f, "Reset" );
+	TouchText( pnDoneX + pnBtnW * 0.5f, pnBtnY + pnBtnH * 0.5f, cw * 1.15f, "Done" );
+	re.SetColor( NULL );
+	touchAlpha = savedAlpha;
+}
+
 /*
 ===============
 CL_TouchActive
@@ -349,6 +569,10 @@ void CL_TouchEvent( int type, int id, float x, float y ) {
 	finger_t *f;
 	int i, now;
 
+	if ( panelOpen ) {
+		TouchPanelEvent( type, id, x, y );
+		return;
+	}
 	if ( !CL_TouchActive() ) {
 		return;
 	}
@@ -596,6 +820,11 @@ void CL_TouchDraw( void ) {
 			TouchTuneAimAssist();
 		}
 	}
+	if ( panelOpen && !active ) {
+		// no match behind it (main menu): just the panel, over a dimmed menu
+		TouchPanelDraw();
+		return;
+	}
 	if ( !active ) {
 		// an in-game menu is up: its own button, drawn over the menu, closes it again
 		if ( TouchOverlayOn() ) {
@@ -636,6 +865,9 @@ void CL_TouchDraw( void ) {
 		TouchText( btnX[i], btnY[i], size > maxSize ? maxSize : size, tbDefs[i].label );
 	}
 	re.SetColor( NULL );
+	if ( panelOpen ) {
+		TouchPanelDraw();
+	}
 }
 
 #else   // !__ANDROID__
@@ -645,5 +877,19 @@ qboolean CL_TouchOverlayHit( float x, float y ) { return qfalse; }
 void CL_TouchOverlayPress( void ) { }
 void CL_TouchEvent( int type, int id, float x, float y ) { }
 void CL_TouchDraw( void ) { }
+qboolean CL_TouchPanelOpen( void ) { return qfalse; }
+void CL_TouchPanelClose( void ) { }
+#ifndef __EMSCRIPTEN__
+void CL_TouchSettings_f( void ) { Com_Printf( "The touch settings panel is only in the Android and browser clients.\n" ); }
+#else
+#include <emscripten.h>
+// the browser's panel is in the page (wasm/shell.html)
+void CL_TouchSettings_f( void ) {
+	if ( clc.state == CA_ACTIVE && uivm && ( Key_GetCatcher() & KEYCATCH_UI ) ) {
+		VM_Call( uivm, UI_SET_ACTIVE_MENU, UIMENU_NONE );      // the panel and the controls are what is wanted on screen
+	}
+	EM_ASM( if ( Module.openTouchSettings ) Module.openTouchSettings(); );
+}
+#endif
 
 #endif

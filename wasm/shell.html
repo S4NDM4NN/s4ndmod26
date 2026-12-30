@@ -213,6 +213,24 @@
       /* beside Use: the left thumb scopes in, the right one fires; only one of the two ever shows */
       #touchControls #tcScope, #touchControls #tcBinoc { right: auto; left: calc(28vmin + var(--tcBtn) * 1.04); bottom: 61vmin; transform: translate(-50%, 50%); display: none; }
       #touchControls #tcScope.show, #touchControls #tcBinoc.show { display: block; }
+      #touchControls #tcSet { right: auto; left: calc(12px + (var(--tcBtn) * 0.8 + 10px) * 3); top: 12px; bottom: auto; transform: none; }
+      /* the touch settings panel (command `touchsettings`, the Set button): big sliders over the live controls */
+      #touchPanel { position: fixed; top: 0; left: 0; right: 0; bottom: 0; z-index: 96; display: none; align-items: center; justify-content: center;
+        touch-action: none; -webkit-user-select: none; user-select: none; }
+      #touchPanel.show { display: flex; }
+      #touchPanel .tpBox { width: min(460px, 62vw); max-height: 96vh; overflow: auto; box-sizing: border-box; padding: 12px 14px 14px; border-radius: 10px;
+        background: rgba(0,0,0,0.9); border: 2px solid rgba(255,255,255,0.35); color: #fff; font: 600 15px sans-serif; }
+      #touchPanel h3 { margin: 0 0 6px; text-align: center; font-size: 17px; letter-spacing: 1px; }
+      #touchPanel .tpRow { margin: 6px 0 10px; }
+      #touchPanel .tpHead { display: flex; justify-content: space-between; margin-bottom: 2px; }
+      #touchPanel .tpVal { color: #ffc84f; }
+      #touchPanel .tpCtl { display: flex; align-items: center; gap: 8px; }
+      #touchPanel .tpStep { flex: 0 0 auto; width: 44px; height: 44px; border-radius: 50%; border: 3px solid rgba(255,255,255,0.45); background: rgba(96,128,192,0.85);
+        color: #fff; font: bold 26px/1 sans-serif; padding: 0; touch-action: manipulation; }
+      #touchPanel input[type=range] { flex: 1 1 auto; height: 44px; margin: 0; accent-color: #ffc84f; touch-action: pan-x; }
+      #touchPanel input[type=range]::-webkit-slider-thumb { width: 30px; height: 30px; }
+      #touchPanel .tpBtns { display: flex; gap: 14px; margin-top: 4px; }
+      #touchPanel .tpBtns button { flex: 1; height: 44px; border: 0; border-radius: 4px; background: rgb(78,100,150); color: #fff; font: bold 16px sans-serif; touch-action: manipulation; }
       #touchControls #tcMenu { right: auto; left: 12px; top: 12px; bottom: auto; transform: none; }
       #touchControls #tcLimbo { right: auto; left: calc(12px + var(--tcBtn) * 0.8 + 10px); top: 12px; bottom: auto; transform: none; }
       #touchControls #tcScore { right: auto; left: calc(12px + (var(--tcBtn) * 0.8 + 10px) * 2); top: 12px; bottom: auto; transform: none; }
@@ -476,7 +494,18 @@
       <button id="tcLeanR" class="tcBtn small" type="button">Lean &#8631;</button>
       <button id="tcUse" class="tcBtn small" type="button">Use</button>
       <button id="tcReload" class="tcBtn small" type="button">Reload</button>
+      <button id="tcSet" class="tcBtn small" type="button">Set</button>
     </div>
+    <div id="touchPanel"><div class="tpBox">
+      <h3>TOUCH CONTROLS</h3>
+      <div class="tpRow" data-cvar="cl_touchLookSens" data-lo="0.05" data-hi="0.6" data-def="0.2" data-step="0.01"><div class="tpHead"><span>Look sensitivity</span><span class="tpVal"></span></div>
+        <div class="tpCtl"><button class="tpStep" type="button" data-d="-1">&minus;</button><input type="range"><button class="tpStep" type="button" data-d="1">+</button></div></div>
+      <div class="tpRow" data-cvar="cl_touchScale" data-lo="0.5" data-hi="1.5" data-def="1" data-step="0.05" data-pct="1"><div class="tpHead"><span>Button size</span><span class="tpVal"></span></div>
+        <div class="tpCtl"><button class="tpStep" type="button" data-d="-1">&minus;</button><input type="range"><button class="tpStep" type="button" data-d="1">+</button></div></div>
+      <div class="tpRow" data-cvar="cl_touchAlpha" data-lo="0.3" data-hi="1" data-def="1" data-step="0.05" data-pct="1"><div class="tpHead"><span>Button opacity</span><span class="tpVal"></span></div>
+        <div class="tpCtl"><button class="tpStep" type="button" data-d="-1">&minus;</button><input type="range"><button class="tpStep" type="button" data-d="1">+</button></div></div>
+      <div class="tpBtns"><button id="tpReset" type="button">Reset</button><button id="tpDone" type="button">Done</button></div>
+    </div></div>
     <button id="settingsGear" title="Settings (F10)">&#9881;</button>
     <button id="fullscreenBtn" type="button" title="Toggle fullscreen"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle"><path d="M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4"/></svg></button>
     <div id="settingsPanel">
@@ -2587,6 +2616,51 @@
         })();
       }, { passive: true });
       setInterval(function () { if (kbOn && !wantsText()) { kb.blur(); kbOn = false; } }, 200);
+
+      // The touch settings panel: the engine command `touchsettings` (Controls > Misc > Touch Controls..., or the Set button)
+      // calls Module.openTouchSettings.  The controls stay visible under it so a change is seen as it is made; the cvars are the
+      // same ones the Android app's panel sets, so both clients follow the same limits.
+      var tp = document.getElementById('touchPanel'), tpRows = Array.prototype.slice.call(tp.querySelectorAll('.tpRow'));
+      function tpGet(row) {
+        var v = parseFloat(call('wasm_get_cvar', 'string', ['string'], [row.dataset.cvar]));
+        return isFinite(v) ? Math.min(+row.dataset.hi, Math.max(+row.dataset.lo, v)) : +row.dataset.def;
+      }
+      function tpShow(row, v) {
+        row.querySelector('input').value = v;
+        row.querySelector('.tpVal').textContent = row.dataset.pct ? Math.round(v * 100) + '%' : v.toFixed(2);
+      }
+      function tpSet(row, v) {
+        var step = +row.dataset.step;
+        v = Math.min(+row.dataset.hi, Math.max(+row.dataset.lo, Math.round(v / step) * step));
+        v = Math.round(v * 1000) / 1000;
+        call('wasm_set_cvar', null, ['string', 'string'], [row.dataset.cvar, String(v)]);
+        tpShow(row, v);
+        // the polling loop applies size/opacity every 200 ms; do it right away so the preview follows the finger
+        if (row.dataset.cvar === 'cl_touchScale') root.style.setProperty('--tcScale', String(v));
+        if (row.dataset.cvar === 'cl_touchAlpha') root.style.setProperty('--tcAlpha', String(v));
+      }
+      tpRows.forEach(function (row) {
+        var inp = row.querySelector('input');
+        inp.min = row.dataset.lo; inp.max = row.dataset.hi; inp.step = row.dataset.step;
+        inp.addEventListener('input', function () { tpSet(row, parseFloat(inp.value)); });
+        Array.prototype.forEach.call(row.querySelectorAll('.tpStep'), function (b) {
+          b.addEventListener('click', function () { tpSet(row, tpGet(row) + (+b.dataset.d) * (+row.dataset.step) * (row.dataset.pct ? 1 : 2)); });
+        });
+      });
+      document.getElementById('tpReset').addEventListener('click', function () { tpRows.forEach(function (row) { tpSet(row, +row.dataset.def); }); });
+      document.getElementById('tpDone').addEventListener('click', function () {
+        tp.classList.remove('show');
+        call('wasm_flush_config', null, [], []);      // save (archived cvars)
+      });
+      // swallow touches on the backdrop so nothing reaches the controls under the panel
+      ['touchstart', 'touchmove', 'touchend'].forEach(function (t) { tp.addEventListener(t, function (e) { e.stopPropagation(); }, { passive: true }); });
+      window.Module = window.Module || {};
+      Module.openTouchSettings = function () {
+        releaseAll();
+        tpRows.forEach(function (row) { tpShow(row, tpGet(row)); });
+        tp.classList.add('show');
+      };
+      button('tcSet', function () { cmd('touchsettings'); });
 
       // force-show hook for tests / ?touch=1 without an engine
       window._touchControlsForceShow = function (on) { active = on; root.classList.toggle('show', on); };

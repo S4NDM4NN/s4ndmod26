@@ -1354,7 +1354,7 @@ itemDef {
 		backcolor .3 0.5 0.2 .25
 		forecolor 1 .75 0 1
 		visible 0
-		action { play "sound/misc/kcaction.wav" ; close control_menu ; open touch_menu }
+		action { play "sound/misc/kcaction.wav" ; exec "touchsettings" }
 	}
 
 ///////////////// end misc

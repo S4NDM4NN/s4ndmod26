@@ -1854,7 +1854,13 @@ static void IN_ProcessEvents( void )
 						if( !noClickSet[slot] && free < 0 ) free = slot;
 					}
 
-					if( mouseFree )
+					if( CL_TouchPanelOpen( ) )
+					{
+						// the touch settings panel (cl_touch.c) takes every finger, over a menu or the game
+						CL_TouchEvent( e.type == SDL_FINGERDOWN ? 0 : ( e.type == SDL_FINGERMOTION ? 1 : 2 ),
+							(int)e.tfinger.fingerId, (float)px, (float)py );
+					}
+					else if( mouseFree )
 					{
 						if( e.type == SDL_FINGERDOWN && CL_TouchOverlayHit( (float)px, (float)py ) )
 						{

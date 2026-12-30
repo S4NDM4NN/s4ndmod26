@@ -1588,6 +1588,7 @@ extern vmCvar_t g_swapteams;
 extern vmCvar_t g_antilag;
 extern vmCvar_t g_vrMuzzle;
 extern vmCvar_t g_vrInstantReload;
+extern vmCvar_t g_vrSpread;
 extern vmCvar_t g_maxUnlag;
 
 extern vmCvar_t g_dbgRevive;

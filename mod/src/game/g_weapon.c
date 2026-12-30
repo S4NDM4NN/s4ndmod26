@@ -1277,6 +1277,20 @@ void Bullet_Endpos( gentity_t *ent, float spread, vec3_t *end ) {
 	r = crandom() * spread;
 	u = crandom() * spread;
 
+	// VR: the player aims with the real weapon, so the cone the flat game uses for hip fire is mostly taken away
+	// (g_vrSpread is the share left).  The unscoped Mauser is as good as the scoped one: it was only loose because
+	// you could not aim it.
+	if ( ent->client && g_vrMuzzle.integer && ent->client->vrMuzzleTime && level.time - ent->client->vrMuzzleTime <= 1000 &&
+		 !( ent->r.svFlags & SVF_BOT ) ) {
+		float base = spread;
+
+		if ( ent->s.weapon == WP_MAUSER && base > 700.0f ) {
+			base = 700.0f;
+		}
+		r = crandom() * base * g_vrSpread.value;
+		u = crandom() * base * g_vrSpread.value;
+	}
+
 	if ( ent->s.weapon == WP_SNOOPERSCOPE || ent->s.weapon == WP_SNIPERRIFLE ) {
 		// aim dir already accounted for sway of scoped weapons in CalcMuzzlePoints()
 		dist *= 2;

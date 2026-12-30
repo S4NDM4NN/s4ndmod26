@@ -32,6 +32,7 @@ extern qboolean xr_gripped;		// the left hand is holding the weapon's fore end
 extern int xr_reloadable;		// set by the client each frame: the weapon in hand takes a magazine
 extern int xr_loadHold;			// set by the client each frame: how long (ms) a magazine has to be held in the weapon to load it, 0 = just push it in
 extern float xr_loadProgress;	// 0 = not loading, else how far (0..1) the held magazine has loaded
+extern qboolean xr_gunRaised;		// the weapon hand is up at the eye, pointing ahead
 extern int xr_currentBank;		// set by the client each frame: the weapon bank (1..6) of the weapon in hand, 0 = none
 #define XR_EVT_RELOAD  2		// a magazine from the pouch was brought to the weapon
 #define XR_EVT_DROP    4		// the weapon was thrown down on purpose
@@ -59,7 +60,8 @@ qboolean XR_FireBlocked( void );
 #define XR_NUM_HOLSTERS 7		// the six weapon holsters, and the magazines on the belt (bank 7)
 // the hands and holsters for the overlay, relative to the player's eye origin in world axes (game units).
 // hol[i] = x, y, z, radius, weapon bank.  Returns false when the hands are not tracked.
-qboolean XR_GetOverlay( float *headYawWorld, vec3_t left, vec3_t right, vec3_t gunFwd, int *leftState, float hol[XR_NUM_HOLSTERS][5] );
+qboolean XR_GetOverlay( float *headYawWorld, vec3_t left, vec3_t right, vec3_t gunFwd, vec3_t gunUp, vec3_t ghost, vec3_t leftFwd,
+						int *leftState, int *optic, float hol[XR_NUM_HOLSTERS][5] );
 
 #endif
 

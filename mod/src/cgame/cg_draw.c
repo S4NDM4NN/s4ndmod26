@@ -2341,6 +2341,11 @@ static void CG_DrawCrosshair( void ) {
 		return;
 	}
 
+	// VR: the player aims with the weapon in hand; the scope and binoculars have their own lens
+	if ( CG_VRHeld() ) {
+		return;
+	}
+
 	// DHM - Nerve :: show reticle in limbo and spectator
 	if ( cgs.gametype >= GT_WOLF && ( ( cg.snap->ps.pm_flags & PMF_FOLLOW ) || cg.demoPlayback ) ) {
 		weapnum = cg.snap->ps.weapon;
@@ -4526,6 +4531,7 @@ void CG_DrawActive( stereoFrame_t stereoView ) {
 		}
 	}
 
+	CG_VRRenderScope();     // VR: the view down the scope, drawn into the lens before the real one
 	trap_R_RenderScene( &cg.refdef );
 
 	// restore original viewpoint if running stereo

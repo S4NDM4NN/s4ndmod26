@@ -642,9 +642,15 @@ void RE_RenderScene( const refdef_t *fd ) {
 
 	// the next scene rendered in this frame will tack on after this one
 	r_firstSceneDrawSurf = tr.refdef.numDrawSurfs;
-	r_firstSceneEntity = r_numentities;
-	r_firstSceneDlight = r_numdlights;
-	r_firstScenePoly = r_numpolys;
+	if ( fd->rdflags & RDF_SCOPEVIEW ) {
+		// VR: a view of the same scene from the scope; it is copied into the scope texture, and the next scene (the real
+		// one) is given the same entities, polys and lights
+		R_AddScopeCopyCmd( parms.viewportX, parms.viewportY, parms.viewportWidth, parms.viewportHeight );
+	} else {
+		r_firstSceneEntity = r_numentities;
+		r_firstSceneDlight = r_numdlights;
+		r_firstScenePoly = r_numpolys;
+	}
 
 	tr.frontEndMsec += ri.Milliseconds() - startTime;
 }

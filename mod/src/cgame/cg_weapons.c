@@ -2049,6 +2049,333 @@ static void CG_VRSpinner( const vec3_t centre, float progress ) {
 	}
 }
 
+// VR: the shape of the weapon in hand (from its model), for the scope that is fitted to it
+static struct {
+	int frame;
+	float length;		// the model's length, muzzle to butt
+	float top;			// how far the top of the model is above the bore
+} vrGun;
+
+static qboolean CG_VRMuzzleWorld( vec3_t out );
+
+/*
+==============
+CG_VRFlat
+
+A flat polygon of one colour in the world, both ways round, depth-tested ("*vrsolid").
+==============
+*/
+static qhandle_t vrSolidShader, vrScopeShader;
+
+static void CG_VRFlat( int n, vec3_t *pts, const byte rgba[4] ) {
+	polyVert_t v[24];
+	int i;
+
+	if ( !vrSolidShader ) {
+		vrSolidShader = trap_R_RegisterShader( "*vrsolid" );
+	}
+	if ( n > 24 ) {
+		n = 24;
+	}
+	for ( i = 0; i < n; i++ ) {
+		VectorCopy( pts[i], v[i].xyz );
+		v[i].st[0] = v[i].st[1] = 0;
+		memcpy( v[i].modulate, rgba, 4 );
+	}
+	trap_R_AddPolyToScene( vrSolidShader, n, v );
+	for ( i = 0; i < n; i++ ) {
+		VectorCopy( pts[n - 1 - i], v[i].xyz );
+	}
+	trap_R_AddPolyToScene( vrSolidShader, n, v );
+}
+
+/*
+==============
+CG_VRTube
+
+A short eight-sided tube from a to b (radius ra at a, rb at b), its sides lit a little differently so it reads as round, and its
+ends closed.  l and u are any two axes across it.
+==============
+*/
+static void CG_VRTube( const vec3_t a, const vec3_t b, const vec3_t l, const vec3_t u, float ra, float rb, const byte rgba[4] ) {
+	vec3_t r0[8], r1[8], quad[4];
+	byte c[4];
+	int i;
+
+	for ( i = 0; i < 8; i++ ) {
+		float ang = i * M_PI / 4.0f, ca = cos( ang ), sa = sin( ang );
+		vec3_t d;
+
+		VectorScale( l, ca, d );
+		VectorMA( d, sa, u, d );
+		VectorMA( a, ra, d, r0[i] );
+		VectorMA( b, rb, d, r1[i] );
+	}
+	for ( i = 0; i < 8; i++ ) {
+		int j = ( i + 1 ) & 7;
+		float shade = 0.55f + 0.45f * ( 0.5f + 0.5f * cos( ( i + 0.5f ) * M_PI / 4.0f - 0.8f ) );
+
+		c[0] = (byte)( rgba[0] * shade ); c[1] = (byte)( rgba[1] * shade ); c[2] = (byte)( rgba[2] * shade ); c[3] = rgba[3];
+		VectorCopy( r0[i], quad[0] ); VectorCopy( r0[j], quad[1] ); VectorCopy( r1[j], quad[2] ); VectorCopy( r1[i], quad[3] );
+		CG_VRFlat( 4, quad, c );
+	}
+	CG_VRFlat( 8, r0, rgba );
+	CG_VRFlat( 8, r1, rgba );
+}
+
+/*
+==============
+CG_VRSolidBox
+
+A box of one colour that is hidden behind walls like anything else: centre c, half sizes along f, l, u.
+==============
+*/
+static void CG_VRSolidBox( const vec3_t c, const vec3_t f, const vec3_t l, const vec3_t u, float hf, float hl, float hu, const byte rgba[4] ) {
+	static const int quad[6][4] = { { 0, 1, 3, 2 }, { 4, 6, 7, 5 }, { 0, 4, 5, 1 }, { 2, 3, 7, 6 }, { 0, 2, 6, 4 }, { 1, 5, 7, 3 } };
+	vec3_t p[8], q[4];
+	int i, k;
+
+	for ( i = 0; i < 8; i++ ) {
+		VectorCopy( c, p[i] );
+		VectorMA( p[i], ( i & 1 ) ? hf : -hf, f, p[i] );
+		VectorMA( p[i], ( i & 2 ) ? hl : -hl, l, p[i] );
+		VectorMA( p[i], ( i & 4 ) ? hu : -hu, u, p[i] );
+	}
+	for ( i = 0; i < 6; i++ ) {
+		for ( k = 0; k < 4; k++ ) {
+			VectorCopy( p[quad[i][k]], q[k] );
+		}
+		CG_VRFlat( 4, q, rgba );
+	}
+}
+
+/*
+==============
+CG_VRLens
+
+The picture of a scope or of the binoculars: a round polygon in the plane of rt and up around c, with the scope texture on
+it (the world seen down the barrel, drawn by CG_VRRenderScope), and a cross of fine lines over it.  Not live (or the
+renderer not ready): a dark glass.
+==============
+*/
+static void CG_VRLens( const vec3_t c, const vec3_t rt, const vec3_t up, const vec3_t toEye, float radius, qboolean live ) {
+	static const byte glass[4] = { 12, 14, 16, 255 }, line[4] = { 8, 8, 8, 255 };
+	polyVert_t v[20];
+	vec3_t pts[4], c2;
+	int i;
+
+	if ( !vrScopeShader ) {
+		vrScopeShader = trap_R_RegisterShader( "*scopeview" );
+	}
+	for ( i = 0; i < 20; i++ ) {
+		float ang = i * 2.0f * M_PI / 20.0f, x = cos( ang ), y = sin( ang );
+
+		VectorMA( c, x * radius, rt, v[i].xyz );
+		VectorMA( v[i].xyz, y * radius, up, v[i].xyz );
+		v[i].st[0] = 0.5f + 0.5f * x;
+		v[i].st[1] = 0.5f + 0.5f * y;
+		v[i].modulate[0] = v[i].modulate[1] = v[i].modulate[2] = v[i].modulate[3] = 255;
+	}
+	if ( live ) {
+		polyVert_t w[20];
+
+		trap_R_AddPolyToScene( vrScopeShader, 20, v );
+		for ( i = 0; i < 20; i++ ) {
+			w[i] = v[19 - i];
+		}
+		trap_R_AddPolyToScene( vrScopeShader, 20, w );
+	} else {
+		vec3_t ring[20];
+
+		for ( i = 0; i < 20; i++ ) {
+			VectorCopy( v[i].xyz, ring[i] );
+		}
+		CG_VRFlat( 20, ring, glass );
+	}
+
+	// the cross, a hair in front of the glass
+	VectorMA( c, 0.12f, toEye, c2 );
+	VectorMA( c2, -radius, rt, pts[0] ); VectorMA( pts[0], 0.03f, up, pts[0] );
+	VectorMA( c2, radius, rt, pts[1] );  VectorMA( pts[1], 0.03f, up, pts[1] );
+	VectorMA( c2, radius, rt, pts[2] );  VectorMA( pts[2], -0.03f, up, pts[2] );
+	VectorMA( c2, -radius, rt, pts[3] ); VectorMA( pts[3], -0.03f, up, pts[3] );
+	CG_VRFlat( 4, pts, line );
+	VectorMA( c2, -radius, up, pts[0] ); VectorMA( pts[0], 0.03f, rt, pts[0] );
+	VectorMA( c2, radius, up, pts[1] );  VectorMA( pts[1], 0.03f, rt, pts[1] );
+	VectorMA( c2, radius, up, pts[2] );  VectorMA( pts[2], -0.03f, rt, pts[2] );
+	VectorMA( c2, -radius, up, pts[3] ); VectorMA( pts[3], -0.03f, rt, pts[3] );
+	CG_VRFlat( 4, pts, line );
+}
+
+// the second view, for the scope or binoculars this frame: where it looks from and how wide
+static struct {
+	qboolean active;
+	vec3_t origin, fwd, left, up;
+	float fov;
+} vrScope;
+
+/*
+==============
+CG_VRRenderScope
+
+Draw the view down the scope or through the binoculars into the scope texture, just before the real scene is drawn (the
+engine copies it into the texture, and gives the real scene the same entities).  Only the left eye's pass draws it: the right
+eye shows the same picture.
+==============
+*/
+void CG_VRRenderScope( void ) {
+	char pass[8];
+	refdef_t rd;
+
+	if ( !vrScope.active ) {
+		return;
+	}
+	trap_Cvar_VariableStringBuffer( "vr_pass", pass, sizeof( pass ) );
+	if ( pass[0] == '1' ) {
+		return;
+	}
+	rd = cg.refdef;
+	rd.x = 0;
+	rd.y = cgs.glconfig.vidHeight - 512;
+	rd.width = rd.height = 512;
+	rd.fov_x = rd.fov_y = vrScope.fov;
+	VectorCopy( vrScope.origin, rd.vieworg );
+	VectorCopy( vrScope.fwd, rd.viewaxis[0] );
+	VectorCopy( vrScope.left, rd.viewaxis[1] );
+	VectorCopy( vrScope.up, rd.viewaxis[2] );
+	rd.rdflags = ( cg.refdef.rdflags & RDF_UNDERWATER ) | RDF_SCOPEVIEW;
+	rd.time = cg.time;
+	trap_R_RenderScene( &rd );
+}
+
+static float CG_VRCvarFloat( const char *name, float def ) {
+	char b[32];
+	float f;
+
+	trap_Cvar_VariableStringBuffer( name, b, sizeof( b ) );
+	f = atof( b );
+	return f > 0.0f ? f : def;
+}
+
+/*
+==============
+CG_VRScopeOnGun
+
+The scope on a scoped rifle in the hand: a black tube on two mounts above the barrel, with a bell at the front and the eyepiece at
+the back, and the lens in the eyepiece.  Sized from the weapon's model.  The view down the bore is drawn into the lens when
+it is near the eyes and turned towards them.
+==============
+*/
+static void CG_VRScopeOnGun( const vec3_t muzzle, const vec3_t fwd, const vec3_t upIn ) {
+	static const byte black[4] = { 22, 24, 27, 255 }, steel[4] = { 66, 70, 76, 255 }, bell[4] = { 14, 15, 17, 255 };
+	vec3_t up, rt, lft, a, b, c, toEye, d;
+	float len = 44.0f, top = 3.0f, s0, s1, h, dist;
+	qboolean near;
+
+	// make the three axes square to each other
+	VectorCopy( upIn, up );
+	CrossProduct( fwd, up, rt );
+	if ( VectorNormalize( rt ) < 0.1f ) {
+		return;
+	}
+	CrossProduct( rt, fwd, up );
+	VectorNegate( rt, lft );
+
+	if ( vrGun.frame >= cg.clientFrame - 2 && vrGun.length > 10.0f ) {
+		len = vrGun.length;
+		top = vrGun.top;
+	}
+	s0 = 0.27f * len;
+	s1 = 0.64f * len;
+	h = top + 1.0f;
+
+	// the two mounts
+	VectorMA( muzzle, -( s0 + 0.28f * ( s1 - s0 ) ), fwd, c );
+	VectorMA( c, ( top + 0.2f ) * 0.5f, up, c );
+	CG_VRSolidBox( c, fwd, rt, up, 0.8f, 0.45f, ( top + 0.2f ) * 0.5f + 0.1f, steel );
+	VectorMA( muzzle, -( s0 + 0.78f * ( s1 - s0 ) ), fwd, c );
+	VectorMA( c, ( top + 0.2f ) * 0.5f, up, c );
+	CG_VRSolidBox( c, fwd, rt, up, 0.8f, 0.45f, ( top + 0.2f ) * 0.5f + 0.1f, steel );
+
+	// the tube, the bell at the front and the eyepiece at the back
+	VectorMA( muzzle, -s0, fwd, a );            VectorMA( a, h, up, a );
+	VectorMA( muzzle, -( s0 + 2.4f ), fwd, b ); VectorMA( b, h, up, b );
+	CG_VRTube( a, b, rt, up, 1.55f, 1.15f, bell );
+	VectorMA( muzzle, -( s1 - 3.0f ), fwd, a ); VectorMA( a, h, up, a );
+	CG_VRTube( b, a, rt, up, 1.0f, 1.0f, black );
+	VectorMA( muzzle, -s1, fwd, b );            VectorMA( b, h, up, b );
+	CG_VRTube( a, b, rt, up, 1.35f, 1.9f, bell );
+
+	// the lens, in the eyepiece
+	VectorMA( b, -0.15f, fwd, c );
+	VectorNegate( fwd, toEye );
+	VectorSubtract( cg.refdef.vieworg, c, d );
+	dist = VectorNormalize( d );
+	near = ( dist < 45.0f && DotProduct( d, fwd ) < -0.3f ) ? qtrue : qfalse;
+	CG_VRLens( c, rt, up, toEye, 1.45f, near );
+
+	if ( near ) {
+		float fov = CG_VRCvarFloat( "vr_scopeFov", 14.0f );
+
+		if ( cg.snap->ps.weapon == WP_FG42SCOPE ) {
+			fov *= 1.4f;
+		}
+		vrScope.active = qtrue;
+		VectorMA( muzzle, 2.0f, fwd, vrScope.origin );
+		VectorCopy( fwd, vrScope.fwd );
+		VectorCopy( lft, vrScope.left );
+		VectorCopy( up, vrScope.up );
+		vrScope.fov = fov;
+	}
+}
+
+/*
+==============
+CG_VRBinoculars
+
+The binoculars, up at the eyes in the left hand: a dark ring with the lens in it, and the view they look through, which points the
+way the hand does.
+==============
+*/
+static void CG_VRBinoculars( const vec3_t hand, const vec3_t fwdIn ) {
+	static const byte black[4] = { 16, 17, 19, 255 };
+	vec3_t fwd, rt, up, lft, c, back, ring[20], toEye, d;
+	const vec3_t world = { 0, 0, 1 };
+	int i;
+
+	VectorCopy( fwdIn, fwd );
+	if ( VectorNormalize( fwd ) < 0.5f ) {
+		return;
+	}
+	CrossProduct( fwd, world, rt );
+	if ( VectorNormalize( rt ) < 0.1f ) {
+		return;				// pointing straight up or down
+	}
+	CrossProduct( rt, fwd, up );
+	VectorNegate( rt, lft );
+	VectorNegate( fwd, toEye );
+
+	VectorMA( hand, 1.5f, fwd, c );
+	VectorMA( c, 0.4f, fwd, back );
+	for ( i = 0; i < 20; i++ ) {
+		float ang = i * 2.0f * M_PI / 20.0f;
+
+		VectorMA( back, 3.7f * cos( ang ), rt, ring[i] );
+		VectorMA( ring[i], 3.7f * sin( ang ), up, ring[i] );
+	}
+	CG_VRFlat( 20, ring, black );
+	VectorSubtract( cg.refdef.vieworg, c, d );
+	VectorNormalize( d );
+	CG_VRLens( c, rt, up, toEye, 2.9f, qtrue );
+
+	vrScope.active = qtrue;
+	VectorMA( c, 1.0f, fwd, vrScope.origin );
+	VectorCopy( fwd, vrScope.fwd );
+	VectorCopy( lft, vrScope.left );
+	VectorCopy( up, vrScope.up );
+	vrScope.fov = CG_VRCvarFloat( "vr_binocFov", 16.0f );
+}
+
 /*
 ==============
 CG_VRAddOverlay
@@ -2060,7 +2387,7 @@ there is reserve ammo.  When the weapon wants a magazine, a ghost one floats bel
 left hand, a glow marks the spot on the weapon to push it into.
 ==============
 */
-#define VR_HDR 12
+#define VR_HDR 22
 
 void CG_VRAddOverlay( void ) {
 	static const struct { float pitch, yaw, length; } pose[7] = {
@@ -2106,6 +2433,7 @@ void CG_VRAddOverlay( void ) {
 	if ( n < 7 * 5 ) {
 		return;
 	}
+	vrScope.active = qfalse;
 	state = (int)v[4];
 	VectorSet( left, v[1], v[2], v[3] );
 	VectorSet( right, v[5], v[6], v[7] );
@@ -2144,6 +2472,22 @@ void CG_VRAddOverlay( void ) {
 	re.shaderRGBA[3] = 200;
 	trap_R_AddRefEntityToScene( &re );
 
+	// the optics: the binoculars up at the eyes, or the scope on a scoped rifle
+	if ( (int)v[21] == 1 ) {
+		vec3_t lf;
+
+		VectorSet( lf, v[18], v[19], v[20] );
+		CG_VRBinoculars( left, lf );
+	} else if ( weap == WP_SNIPERRIFLE || weap == WP_SNOOPERSCOPE || weap == WP_FG42SCOPE ) {
+		vec3_t muz, gf, gu;
+
+		if ( CG_VRMuzzleWorld( muz ) ) {
+			VectorSet( gf, v[8], v[9], v[10] );
+			VectorSet( gu, v[12], v[13], v[14] );
+			CG_VRScopeOnGun( muz, gf, gu );
+		}
+	}
+
 	// reloading: a magazine in the left hand, and where it goes
 	pulseOn = ( perClip && inClip < perClip && reserve > 0 && cg.snap->ps.weaponstate != WEAPON_RELOADING ) ? qtrue : qfalse;
 	if ( state == 3 ) {
@@ -2171,8 +2515,7 @@ void CG_VRAddOverlay( void ) {
 		// a ghost magazine where the left hand takes it: below the weapon
 		vec3_t spot;
 
-		VectorCopy( right, spot );
-		spot[2] -= 0.35f * 37.0f;
+		VectorSet( spot, v[15], v[16], v[17] );
 		CG_VRMagazine( spot, atan2( gunFwd[1], gunFwd[0] ) * 180.0f / M_PI, weap );
 		memset( &re, 0, sizeof( re ) );
 		re.reType = RT_SPRITE;
@@ -2303,7 +2646,7 @@ vr_debugaim 1 also draws a red laser along the barrel, to compare with where the
 */
 static void CG_VRExportMuzzle( const refEntity_t *gun, const refEntity_t *flash ) {
 	orientation_t tag;
-	vec3_t rel;
+	vec3_t rel, mins, maxs;
 	float v[6];
 	char dbg[8];
 	int a;
@@ -2312,6 +2655,10 @@ static void CG_VRExportMuzzle( const refEntity_t *gun, const refEntity_t *flash 
 		trap_Cvar_Set( "vr_muzzleView", "" );
 		return;
 	}
+	trap_R_ModelBounds( gun->hModel, mins, maxs );
+	vrGun.frame = cg.clientFrame;
+	vrGun.length = maxs[0] - mins[0];
+	vrGun.top = maxs[2] - tag.origin[2];
 	VectorSubtract( flash->origin, cg.refdef.vieworg, rel );
 	for ( a = 0; a < 3; a++ ) {
 		v[a] = DotProduct( rel, cg.refdef.viewaxis[a] );
@@ -2374,9 +2721,9 @@ void CG_AddPlayerWeapon( refEntity_t *parent, playerState_t *ps, centity_t *cent
 		}
 	}
 
-	// don't draw weapon stuff when looking through a scope
+	// don't draw weapon stuff when looking through a scope (VR: the rifle is in the hand, with its scope on it)
 	if ( weaponNum == WP_SNOOPERSCOPE || weaponNum == WP_SNIPERRIFLE ) {
-		if ( isPlayer && !cg.renderingThirdPerson ) {
+		if ( isPlayer && !cg.renderingThirdPerson && !CG_VRHeld() ) {
 			return;
 		}
 	}
@@ -3485,6 +3832,10 @@ void CG_SetSniperZoom( int lastweap, int newweap ) {
 
 	cg.zoomval      = 0;
 	cg.zoomedScope  = 0;
+
+	if ( CG_VRHeld() ) {
+		return;     // VR: no zoomed view; the scope on the rifle has its own lens
+	}
 
 	// check for fade-outs
 	switch ( lastweap ) {

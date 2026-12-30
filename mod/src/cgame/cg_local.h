@@ -1924,6 +1924,7 @@ localEntity_t   *CG_AllocLocalEntity( void );
 void    CG_AddLocalEntities( void );
 void    CG_VRAddOverlay( void );
 qboolean CG_VRHeld( void );
+void    CG_VRRenderScope( void );
 
 //
 // cg_effects.c

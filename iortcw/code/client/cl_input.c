@@ -1780,6 +1780,36 @@ static void CL_XRHandGestures( const usercmd_t *cmd ) {
 		return;
 	}
 
+	// a rifle that has a scoped form (the Mauser, the Garand, the FG42): brought up to the eye, its scope comes up;
+	// lowered, it goes back to the plain rifle.  vr_autoScope 0 turns it off.
+	{
+		static int raisedSince, loweredSince, lastToggle;
+		int alt = ( wp == 4 ) ? 19 : ( wp == 19 ) ? 4 : ( wp == 15 ) ? 20 : ( wp == 20 ) ? 15 : ( wp == 5 ) ? 23 : ( wp == 23 ) ? 5 : 0;
+		qboolean scoped = ( wp == 19 || wp == 20 || wp == 23 ) ? qtrue : qfalse;
+
+		if ( !alt || !Cvar_Get( "vr_autoScope", "1", CVAR_ARCHIVE )->integer ) {
+			raisedSince = loweredSince = 0;
+		} else if ( xr_gunRaised ) {
+			loweredSince = 0;
+			if ( !raisedSince ) {
+				raisedSince = now;
+			}
+			if ( !scoped && now - raisedSince > 300 && now - lastToggle > 1500 ) {
+				Cbuf_AddText( "weapalt\n" );
+				lastToggle = now;
+			}
+		} else {
+			raisedSince = 0;
+			if ( !loweredSince ) {
+				loweredSince = now;
+			}
+			if ( scoped && now - loweredSince > 700 && now - lastToggle > 1500 ) {
+				Cbuf_AddText( "weapalt\n" );
+				lastToggle = now;
+			}
+		}
+	}
+
 	// where the hand has been
 	VectorCopy( xr_hand.offset, hist[hn % XR_HIST].p );
 	hist[hn % XR_HIST].t = now;
@@ -1910,11 +1940,11 @@ static void CL_XRPublishOverlay( void ) {
 	static qboolean wasSet;
 	char buf[640];
 	float hol[XR_NUM_HOLSTERS][5], yaw;
-	vec3_t eye, l, r, gf;
-	int state, i;
+	vec3_t eye, l, r, gf, gu, ghost, lf;
+	int state, optic, i;
 
 	if ( !XR_Active() || !cl.snap.valid || CL_XRFlat() || !Cvar_Get( "vr_overlay_show", "1", CVAR_ARCHIVE )->integer ||
-		 !XR_GetOverlay( &yaw, l, r, gf, &state, hol ) ) {
+		 !XR_GetOverlay( &yaw, l, r, gf, gu, ghost, lf, &state, &optic, hol ) ) {
 		if ( wasSet ) {
 			Cvar_Set( "vr_overlay", "" );
 			Cvar_Set( "vr_holsters", "" );
@@ -1927,8 +1957,11 @@ static void CL_XRPublishOverlay( void ) {
 		VectorCopy( cl.snap.ps.origin, eye );
 		eye[2] += cl.snap.ps.viewheight;
 	}
-	Com_sprintf( buf, sizeof( buf ), "%.0f %.1f %.1f %.1f %d %.1f %.1f %.1f %.2f %.2f %.2f %.2f", yaw,
-				 eye[0] + l[0], eye[1] + l[1], eye[2] + l[2], state, eye[0] + r[0], eye[1] + r[1], eye[2] + r[2], gf[0], gf[1], gf[2], xr_loadProgress );
+	// yaw, left hand (x y z, state), right hand x y z, the weapon's forward and up, the load progress, the magazine spot,
+	// the left hand's forward, and whether the binoculars are up
+	Com_sprintf( buf, sizeof( buf ), "%.0f %.1f %.1f %.1f %d %.1f %.1f %.1f %.2f %.2f %.2f %.2f %.2f %.2f %.2f %.1f %.1f %.1f %.2f %.2f %.2f %d", yaw,
+				 eye[0] + l[0], eye[1] + l[1], eye[2] + l[2], state, eye[0] + r[0], eye[1] + r[1], eye[2] + r[2], gf[0], gf[1], gf[2], xr_loadProgress,
+				 gu[0], gu[1], gu[2], eye[0] + ghost[0], eye[1] + ghost[1], eye[2] + ghost[2], lf[0], lf[1], lf[2], optic );
 	Cvar_Get( "vr_overlay", "", CVAR_TEMP );
 	Cvar_Set( "vr_overlay", buf );
 

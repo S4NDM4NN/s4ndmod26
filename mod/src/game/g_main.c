@@ -228,6 +228,7 @@ vmCvar_t sv_screenshake;
 vmCvar_t g_antilag;
 vmCvar_t g_vrMuzzle;
 vmCvar_t g_vrInstantReload;
+vmCvar_t g_vrSpread;
 vmCvar_t g_maxUnlag;
 
 vmCvar_t mod_version;
@@ -342,6 +343,7 @@ cvarTable_t gameCvarTable[] = {
 	{ &url,                         "URL",                          "",                     CVAR_SERVERINFO | CVAR_ARCHIVE,                     0,          qfalse },
 	{ &g_vrMuzzle,                  "g_vrMuzzle",                   "1",                    CVAR_SERVERINFO,                                    0,          qfalse },
 	{ &g_vrInstantReload,           "g_vrInstantReload",            "1",                    CVAR_SERVERINFO,                                    0,          qfalse },
+	{ &g_vrSpread,                  "g_vrSpread",                   "0.2",                  CVAR_ARCHIVE,                                       0,          qfalse },
 	{ &g_antilag,                   "g_antilag",                    "1",                    0,													0,          qfalse },
 	{ &g_maxUnlag,                  "g_maxUnlag",                   "150",                  0,												0,          qfalse },
 	{ &g_dbgRevive,                 "g_dbgRevive",                  "0",                    0,                                                  0,          qfalse },

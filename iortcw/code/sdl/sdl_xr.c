@@ -800,6 +800,7 @@ Around one SCR_DrawScreenField: which picture the engine is drawing.
 void XR_PassBegin( int pass )
 {
 	xr_pass = pass;
+	Cvar_Set( "vr_pass", ( pass == XR_PASS_LEFT ) ? "0" : ( pass == XR_PASS_RIGHT ) ? "1" : "2" );	// cgame draws the scope's view in the left pass only
 	if( pass == XR_PASS_LEFT || pass == XR_PASS_RIGHT )
 		xr_eye = eyes[pass == XR_PASS_RIGHT];
 	XR_BindTarget( qfalse );
@@ -1302,6 +1303,15 @@ static const struct { float fwd, left, up, r; int bank; const char *name; } hols
 #define NUM_HOLSTERS ( (int)( sizeof( holster ) / sizeof( holster[0] ) ) )
 
 static qboolean magHeld;		// the left hand is carrying a magazine to the weapon
+static qboolean binocRaised;	// the left hand is up at the eyes with the grip held: the binoculars are up
+qboolean xr_gunRaised;			// the weapon hand is up at the eye, pointing the way the head looks: aiming down it
+
+// where the left hand takes a magazine: beside and a little below the weapon hand (head frame: forward, left, up, in
+// metres), well clear of the belt and the packs on the hip
+#define MAG_FWD  -0.02f
+#define MAG_LEFT  0.22f
+#define MAG_UP   -0.20f
+#define MAG_R     0.17f
 static int loadStart, lastPulse;	// when the held magazine went into the weapon (ms), when the last buzz was felt
 
 static void updatePouches( void )
@@ -1319,6 +1329,8 @@ static void updatePouches( void )
 	{
 		magHeld = qfalse;
 		lastZone = -1;
+		xr_gunRaised = qfalse;
+		binocRaised = qfalse;
 		return;
 	}
 	scale = Cvar_Get( "vr_pouchScale", "1", CVAR_ARCHIVE )->value;
@@ -1351,6 +1363,14 @@ static void updatePouches( void )
 		lastZone = zone;
 		holsterZoneNow = zone;
 
+		{
+			// the weapon brought up to the eye and pointed ahead: aiming (a scoped rifle then raises its scope)
+			float yaw = DEG2RAD( headYaw + xr_bodyYaw ), hx = cos( yaw ), hy2 = sin( yaw ), gl = sqrtf( xr_hand.axis[0][0] * xr_hand.axis[0][0] + xr_hand.axis[0][1] * xr_hand.axis[0][1] );
+
+			xr_gunRaised = ( p[0] > 0.04f && p[0] < 0.45f && fabsf( p[1] ) < 0.28f && p[2] > -0.14f && p[2] < 0.12f && gl > 0.3f &&
+							 ( xr_hand.axis[0][0] * hx + xr_hand.axis[0][1] * hy2 ) / gl > 0.8f ) ? qtrue : qfalse;
+		}
+
 		if( risingR && zone >= 0 && pad.trigger[1] < 0.3f )
 		{
 			if( Cvar_VariableIntegerValue( "vr_debug" ) )
@@ -1362,6 +1382,22 @@ static void updatePouches( void )
 	{
 		lastZone = -1;
 		holsterZoneNow = -1;
+		xr_gunRaised = qfalse;
+	}
+
+	// the left hand brought up to the eyes with the grip held: the binoculars
+	{
+		float pl[3];
+
+		binocRaised = qfalse;
+		if( !xr_gripped && !magHeld && sqL >= 0.6f && handInHeadFrame( 0, pl ) )
+		{
+			float d[3];
+
+			d[0] = pl[0] - 0.18f; d[1] = pl[1]; d[2] = pl[2];
+			if( vec3Len( d ) < 0.17f )
+				binocRaised = qtrue;
+		}
 	}
 
 	// the left hand: the magazine pouch, and the magazine
@@ -1438,15 +1474,19 @@ static void updatePouches( void )
 	if( xr_reloadable )
 	{
 		static qboolean wasInZone;
-		float rel[3], down, across;
-		qboolean inZone;
+		float pr[3], pl[3], dist = 9.0f;
+		qboolean inZone = qfalse;
 
-		rel[0] = pad.aim[0].position.x - pad.aim[1].position.x;
-		rel[1] = pad.aim[0].position.y - pad.aim[1].position.y;
-		rel[2] = pad.aim[0].position.z - pad.aim[1].position.z;
-		down = -rel[1];											// tracking space: y is up
-		across = sqrtf( rel[0] * rel[0] + rel[2] * rel[2] );
-		inZone = ( down >= 0.20f * scale && down <= 0.55f * scale && across < 0.35f * scale ) ? qtrue : qfalse;
+		if( handInHeadFrame( 1, pr ) && handInHeadFrame( 0, pl ) )
+		{
+			float d[3];
+
+			d[0] = pl[0] - pr[0] - MAG_FWD;
+			d[1] = pl[1] - pr[1] - MAG_LEFT;
+			d[2] = pl[2] - pr[2] - MAG_UP;
+			dist = vec3Len( d );
+			inZone = ( dist < MAG_R * scale ) ? qtrue : qfalse;
+		}
 
 		// a tick as the hand comes down into place, so the magazine can be found without looking
 		if( inZone && !wasInZone && sqL < 0.3f )
@@ -1456,7 +1496,7 @@ static void updatePouches( void )
 		if( risingL && inZone )
 		{
 			if( Cvar_VariableIntegerValue( "vr_debug" ) )
-				Com_Printf( "[xr] magazine grab: %.2f m below the weapon, %.2f m across\n", down, across );
+				Com_Printf( "[xr] magazine grab: %.2f m from the magazine spot\n", dist );
 			magHeld = qtrue;
 			XR_Haptic( 0, 0.5f, 0.05f );
 		}
@@ -1575,7 +1615,8 @@ static void updateDrop( void )
 	}
 }
 
-qboolean XR_GetOverlay( float *headYawWorld, vec3_t left, vec3_t right, vec3_t gunFwd, int *leftState, float hol[XR_NUM_HOLSTERS][5] )
+qboolean XR_GetOverlay( float *headYawWorld, vec3_t left, vec3_t right, vec3_t gunFwd, vec3_t gunUp, vec3_t ghost, vec3_t leftFwd,
+						int *leftState, int *optic, float hol[XR_NUM_HOLSTERS][5] )
 {
 	float upm = Cvar_Get( "vr_unitsPerMeter", "37", CVAR_ARCHIVE )->value, scale = Cvar_Get( "vr_pouchScale", "1", CVAR_ARCHIVE )->value;
 	float sy = sin( DEG2RAD( xr_bodyYaw ) ), cy = cos( DEG2RAD( xr_bodyYaw ) );
@@ -1613,6 +1654,18 @@ qboolean XR_GetOverlay( float *headYawWorld, vec3_t left, vec3_t right, vec3_t g
 	VectorCopy( xr_offhand.offset, left );
 	VectorCopy( xr_hand.offset, right );
 	VectorCopy( xr_hand.axis[0], gunFwd );
+	VectorCopy( xr_hand.axis[2], gunUp );
+	VectorCopy( xr_offhand.axis[0], leftFwd );
+	{
+		// the magazine spot, beside and below the weapon hand
+		float x = MAG_FWD * hc - MAG_LEFT * hy, y = MAG_FWD * hy + MAG_LEFT * hc;
+		float px = x * upm, py = y * upm;
+
+		ghost[0] = right[0] + px * cy - py * sy;
+		ghost[1] = right[1] + px * sy + py * cy;
+		ghost[2] = right[2] + MAG_UP * upm;
+	}
+	*optic = binocRaised ? 1 : 0;
 	*leftState = magHeld ? 3 : ( xr_gripped ? 2 : ( pad.squeeze[0] >= 0.6f ? 1 : 0 ) );
 	return qtrue;
 }
@@ -1717,6 +1770,7 @@ int XR_PadButton( int sdlButton )
 		case 9: return 0;		// the grips pick weapons off the body and hold them (holsters, pouches), they do not cycle weapons
 		case 10: return 0;
 		case 11: return pad.x;	// D-pad up is "use" (revive, push, open): the left X button
+		case 12: return binocRaised ? 1 : 0;	// D-pad down is the zoom key: the binoculars, raised to the eyes
 	}
 	return 0;
 }

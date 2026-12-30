@@ -1041,6 +1041,7 @@ typedef struct {
 
 	image_t                 *defaultImage;
 	image_t                 *scratchImage[32];
+	image_t                 *scopeImage;		// VR: the scope's and binoculars' picture ("*scopeview")
 	image_t                 *fogImage;
 	image_t                 *dlightImage;   // inverse-square highlight for projective adding
 	image_t                 *flareImage;
@@ -1843,6 +1844,13 @@ typedef struct
 	int commandId;
 } clearDepthCommand_t;
 
+// VR: copy a rectangle of what has been drawn (in the window's bottom-up pixels) into the scope texture
+typedef struct
+{
+	int commandId;
+	int x, y, w, h;
+} scopeCopyCommand_t;
+
 typedef enum {
 	RC_END_OF_LIST,
 	RC_SET_COLOR,
@@ -1855,7 +1863,8 @@ typedef enum {
 	RC_SCREENSHOT,
 	RC_VIDEOFRAME,
 	RC_COLORMASK,
-	RC_CLEARDEPTH
+	RC_CLEARDEPTH,
+	RC_SCOPE_COPY
 } renderCommand_t;
 
 
@@ -1893,6 +1902,8 @@ void RB_ExecuteRenderCommands( const void *data );
 void R_IssuePendingRenderCommands( void );
 
 void R_AddDrawSurfCmd( drawSurf_t *drawSurfs, int numDrawSurfs );
+void R_AddScopeCopyCmd( int x, int y, int w, int h );
+#define SCOPE_IMAGE_SIZE 512
 
 void RE_SetColor( const float *rgba );
 void RE_StretchPic( float x, float y, float w, float h,

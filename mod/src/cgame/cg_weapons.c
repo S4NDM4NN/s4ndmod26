@@ -1825,7 +1825,14 @@ static float CG_VenomSpinAngle( centity_t *cent ) {
 CG_AddWeaponWithPowerups
 ========================
 */
+// VR: the scope's lens is at the player's eye (set by CG_VRScopeOnGun, with the frame it was set in): the rifle is then not drawn,
+// so the picture is all there is, as down a real scope
+static int vrHideGunFrame = -10;
+
 static void CG_AddWeaponWithPowerups( refEntity_t *gun, int powerups, playerState_t *ps, centity_t *cent ) {
+	if ( ( gun->renderfx & RF_FIRST_PERSON ) && vrHideGunFrame >= cg.clientFrame - 1 ) {
+		return;
+	}
 
 	// add powerup effects
 	// DHM - Nerve :: no powerup effects on weapons
@@ -2318,7 +2325,7 @@ it is near the eyes and turned towards them.
 static void CG_VRScopeOnGun( const vec3_t muzzle, const vec3_t fwd, const vec3_t upIn ) {
 	static const byte black[4] = { 22, 24, 27, 255 }, steel[4] = { 66, 70, 76, 255 }, bell[4] = { 14, 15, 17, 255 };
 	vec3_t up, rt, lft, a, b, c, toEye, d;
-	float len = 44.0f, top = 3.0f, s0, s1, h, dist;
+	float len = 44.0f, top = 3.0f, s0, s1, h, dist, lensR = 1.45f;
 	qboolean near;
 
 	// make the three axes square to each other
@@ -2361,7 +2368,29 @@ static void CG_VRScopeOnGun( const vec3_t muzzle, const vec3_t fwd, const vec3_t
 	VectorSubtract( cg.refdef.vieworg, c, d );
 	dist = VectorNormalize( d );
 	near = ( dist < 45.0f && DotProduct( d, fwd ) < -0.3f ) ? qtrue : qfalse;
-	CG_VRLens( c, rt, up, toEye, 1.45f, 1.0f, near );
+	if ( near && dist < 16.0f ) {
+		// the scope is at the eye: the lens grows to fill a fixed part of the view (so there is a picture to aim by, whatever
+		// the eye relief), a black ring round it shuts out the rest, and the rifle itself is not drawn
+		int k;
+		vec3_t ringBack;
+		static const byte blackRing[4] = { 0, 0, 0, 255 };
+
+		lensR = dist * 0.34f;
+		lensR = lensR < 1.45f ? 1.45f : ( lensR > 6.0f ? 6.0f : lensR );
+		VectorMA( c, -0.06f, fwd, ringBack );		// a hair toward the eye, so the lens is in front of it
+		for ( k = 0; k < 20; k++ ) {
+			float a0 = k * 2.0f * M_PI / 20.0f, a1 = ( k + 1 ) * 2.0f * M_PI / 20.0f;
+			vec3_t q[4];
+
+			VectorMA( ringBack, lensR * cos( a0 ), rt, q[0] ); VectorMA( q[0], lensR * sin( a0 ), up, q[0] );
+			VectorMA( ringBack, lensR * cos( a1 ), rt, q[1] ); VectorMA( q[1], lensR * sin( a1 ), up, q[1] );
+			VectorMA( ringBack, 8.0f * lensR * cos( a1 ), rt, q[2] ); VectorMA( q[2], 8.0f * lensR * sin( a1 ), up, q[2] );
+			VectorMA( ringBack, 8.0f * lensR * cos( a0 ), rt, q[3] ); VectorMA( q[3], 8.0f * lensR * sin( a0 ), up, q[3] );
+			CG_VRFlat( 4, q, blackRing );
+		}
+		vrHideGunFrame = cg.clientFrame;
+	}
+	CG_VRLens( c, rt, up, toEye, lensR, 1.0f, near );
 
 	if ( near ) {
 		// the picture shows 1/zoom of the angle the lens covers in the eye, so it is a magnifier at any distance
@@ -2370,14 +2399,26 @@ static void CG_VRScopeOnGun( const vec3_t muzzle, const vec3_t fwd, const vec3_t
 		if ( cg.snap->ps.weapon == WP_FG42SCOPE ) {
 			zoom /= 1.4f;
 		}
-		fov = 2.0f * atan( 1.45f / dist ) * 180.0f / M_PI / zoom;
+		fov = 2.0f * atan( lensR / dist ) * 180.0f / M_PI / zoom;
 		fov = fov < 1.5f ? 1.5f : ( fov > 25.0f ? 25.0f : fov );
 		// The picture looks the way a shot goes: along the view angles the game fires on (they follow the barrel), not
 		// along the drawn rifle, so whatever is in the cross is what the bullet hits, even if the model's barrel is a few
 		// degrees off the controller's forward.
 		vec3_t aimF, aimR, aimU;
 
-		AngleVectors( cg.predictedPlayerState.viewangles, aimF, aimR, aimU );
+		{
+			// the newest command's angles (one per frame, as smooth as the controller), not the predicted player state, whose
+			// angles can come only as often as the server's snapshots (20 a second): that made the picture move in steps
+			usercmd_t cmd;
+			vec3_t ang;
+			int i;
+
+			trap_GetUserCmd( trap_GetCurrentCmdNumber(), &cmd );
+			for ( i = 0; i < 3; i++ ) {
+				ang[i] = SHORT2ANGLE( cmd.angles[i] + cg.snap->ps.delta_angles[i] );
+			}
+			AngleVectors( ang, aimF, aimR, aimU );
+		}
 		vrScope.active = qtrue;
 		VectorMA( muzzle, 8.0f, aimF, vrScope.origin );		// well past the barrel: the gun is not in the picture
 		VectorCopy( aimF, vrScope.fwd );

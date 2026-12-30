@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    android:installLocation="auto">
     <uses-feature android:glEsVersion="0x00030000" android:required="true" />
     <!-- "true" only in the Quest-store build (S4ND_QUEST=1, see build.gradle): the Meta store wants a VR-only app, but a phone build that
          required head tracking would be hidden from every phone on Google Play -->
@@ -7,6 +8,7 @@
     <uses-feature android:name="oculus.software.handtracking" android:required="false" />
     <!-- lets the headset's own keyboard open over the game (its keyboard service refuses "conditions to open keyboard not met" without this) -->
     <uses-feature android:name="oculus.software.overlay_keyboard" android:required="false" />
+    <uses-permission android:name="com.oculus.permission.HAND_TRACKING" />
     <uses-permission android:name="org.khronos.openxr.permission.OPENXR" />
     <uses-permission android:name="org.khronos.openxr.permission.OPENXR_SYSTEM" />
     <queries>
@@ -25,11 +27,12 @@
         android:allowBackup="false"
         android:theme="@android:style/Theme.NoTitleBar.Fullscreen"
         android:hardwareAccelerated="true">
+        <meta-data android:name="com.oculus.vr.focusaware" android:value="true" />
         <meta-data android:name="com.oculus.supportedDevices" android:value="quest3|quest3s|questpro|quest2" />
         <activity android:name=".S4ndActivity"
             android:exported="true"
             android:configChanges="orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation"
-            android:screenOrientation="sensorLandscape"
+            android:screenOrientation="${screenOrientation}"
             android:resizeableActivity="true"
             android:launchMode="singleTask">
             <!-- Quest 2D panel: open large (the default is a small window) -->
@@ -45,7 +48,7 @@
         <activity android:name=".S4ndSetupActivity"
             android:exported="true"
             android:configChanges="orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation"
-            android:screenOrientation="sensorLandscape">
+            android:screenOrientation="${screenOrientation}">
             <layout android:defaultWidth="1920dp" android:defaultHeight="1100dp"
                 android:minWidth="640dp" android:minHeight="400dp" />
             <!-- A flat window on the Quest (a plain view is not shown inside a VR-category app), so the progress can be seen;

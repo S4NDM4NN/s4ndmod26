@@ -1728,7 +1728,7 @@ static void CL_XRHandGestures( const usercmd_t *cmd ) {
 	static struct { int t; vec3_t p; } hist[XR_HIST];
 	static int hn, histCount;
 	static qboolean wasAtk, fromPouch;
-	static int reloadOffAt, returnAt;
+	static int reloadOffAt, returnAt, dropOffAt;
 	qboolean atk = ( cmd->buttons & BUTTON_ATTACK ) ? qtrue : qfalse;
 	qboolean grenade, live;
 	int now = cls.realtime, ev, bank, i, wp;
@@ -1740,6 +1740,10 @@ static void CL_XRHandGestures( const usercmd_t *cmd ) {
 	if ( reloadOffAt && now >= reloadOffAt ) {
 		Cbuf_AddText( "-reload\n" );
 		reloadOffAt = 0;
+	}
+	if ( dropOffAt && now >= dropOffAt ) {
+		Cbuf_AddText( "-dropweapon\n" );
+		dropOffAt = 0;
 	}
 	if ( !live ) {
 		wasAtk = qfalse;
@@ -1772,6 +1776,10 @@ static void CL_XRHandGestures( const usercmd_t *cmd ) {
 
 	// the magazine pouch
 	ev = XR_TakeEvents();
+	if ( ( ev & XR_EVT_DROP ) && xr_currentBank == 3 && cl.snap.ps.stats[STAT_HEALTH] > 0 ) {
+		Cbuf_AddText( "+dropweapon\n" );		// the game's own drop: it decides what can be dropped
+		dropOffAt = now + 150;
+	}
 	if ( ( ev & XR_EVT_RELOAD ) && cl.snap.ps.stats[STAT_HEALTH] > 0 ) {
 		Cbuf_AddText( "+reload\n" );
 		reloadOffAt = now + 150;

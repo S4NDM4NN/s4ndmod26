@@ -1239,6 +1239,7 @@ static void updateGrip( void )
 
 
 static int xrBankEvent;
+static int holsterZoneNow = -1;		// the holster the right hand is in, -1 = none
 
 int XR_TakeEvents( void )
 {
@@ -1338,6 +1339,7 @@ static void updatePouches( void )
 		if( zone != lastZone && zone >= 0 && sqR < 0.3f )
 			XR_Haptic( 1, 0.12f, 0.02f );
 		lastZone = zone;
+		holsterZoneNow = zone;
 
 		if( risingR && zone >= 0 && pad.trigger[1] < 0.3f )
 		{
@@ -1347,7 +1349,10 @@ static void updatePouches( void )
 		}
 	}
 	else
+	{
 		lastZone = -1;
+		holsterZoneNow = -1;
+	}
 
 	// the left hand: the magazine pouch, and the magazine
 	if( xr_gripped )
@@ -1399,6 +1404,108 @@ static void updatePouches( void )
 		{
 			magHeld = qtrue;
 			XR_Haptic( 0, 0.5f, 0.05f );
+		}
+	}
+}
+
+
+// ---------------------------------------------------------------------------------------------
+// throwing the weapon down
+//
+// Deliberate, so it cannot happen in a fight: the primary weapon is in hand, the right grip has been held for
+// 0.6 seconds away from every holster with the trigger untouched and the left hand off the weapon (a buzz says
+// it is ready), and then the hand is thrown down fast: at least 28 cm in a quarter of a second, mostly straight down.
+// The server decides what can be dropped (the primary weapons only).  vr_dropGesture 0 turns it off.
+// ---------------------------------------------------------------------------------------------
+
+#define DROP_HIST 24
+
+static void updateDrop( void )
+{
+	static struct { int t; float p[3]; } hist[DROP_HIST];
+	static int n, count, holdSince, armedAt;
+	static qboolean armed, spent;
+	int now = Sys_Milliseconds(), i;
+	qboolean ok;
+
+	if( !pad.aimValid[1] )
+	{
+		count = 0;
+		holdSince = 0;
+		armed = qfalse;
+		return;
+	}
+	hist[n % DROP_HIST].t = now;
+	hist[n % DROP_HIST].p[0] = pad.aim[1].position.x;
+	hist[n % DROP_HIST].p[1] = pad.aim[1].position.y;
+	hist[n % DROP_HIST].p[2] = pad.aim[1].position.z;
+	n++;
+	if( count < DROP_HIST )
+		count++;
+
+	if( pad.squeeze[1] < 0.35f )
+		spent = qfalse;
+	ok = Cvar_Get( "vr_dropGesture", "1", CVAR_ARCHIVE )->integer && xr_currentBank == 3 && pad.squeeze[1] >= 0.6f &&
+		pad.trigger[1] < 0.2f && !xr_gripped && pad.squeeze[0] < 0.3f && holsterZoneNow < 0 && !spent;
+	if( !ok )
+	{
+		holdSince = 0;
+		armed = qfalse;
+		return;
+	}
+	if( !holdSince )
+		holdSince = now;
+	if( !armed )
+	{
+		if( now - holdSince >= 600 )
+		{
+			armed = qtrue;
+			armedAt = now;
+			XR_Haptic( 1, 0.35f, 0.05f );
+		}
+		return;
+	}
+	if( now - armedAt > 2500 )
+	{
+		armed = qfalse;				// took too long: let go and take hold again
+		spent = qtrue;
+		return;
+	}
+
+	{
+		float cur[3], bestV = 0, dy = 0, total = 0;
+
+		cur[0] = hist[( n - 1 ) % DROP_HIST].p[0];
+		cur[1] = hist[( n - 1 ) % DROP_HIST].p[1];
+		cur[2] = hist[( n - 1 ) % DROP_HIST].p[2];
+		for( i = 1; i < count; i++ )
+		{
+			int j = ( ( n - 1 - i ) % DROP_HIST + DROP_HIST ) % DROP_HIST;
+			int dt = hist[( n - 1 ) % DROP_HIST].t - hist[j].t;
+			float d[3], fall, dist;
+
+			if( dt > 250 )
+				break;
+			d[0] = hist[j].p[0] - cur[0];
+			d[1] = hist[j].p[1] - cur[1];		// tracking space: y is up, so a positive d[1] is a fall
+			d[2] = hist[j].p[2] - cur[2];
+			fall = d[1];
+			dist = vec3Len( d );
+			if( dt >= 40 && fall / ( dt / 1000.0f ) > bestV )
+			{
+				bestV = fall / ( dt / 1000.0f );
+				dy = fall;
+				total = dist;
+			}
+		}
+		if( bestV >= 2.5f && dy >= 0.28f && dy >= 0.6f * total )
+		{
+			xrEvents |= XR_EVT_DROP;
+			XR_Haptic( 1, 0.8f, 0.08f );
+			armed = qfalse;
+			spent = qtrue;
+			if( Cvar_VariableIntegerValue( "vr_debug" ) )
+				Com_Printf( "[xr] drop gesture: fell %.2f m, peak %.1f m/s\n", dy, bestV );
 		}
 	}
 }
@@ -1459,6 +1566,7 @@ void XR_PollInput( void )
 	}
 	updateGrip();
 	updatePouches();
+	updateDrop();
 	pad.a = getBool( actA, -1 );
 	pad.b = getBool( actB, -1 );
 	pad.x = getBool( actX, -1 );

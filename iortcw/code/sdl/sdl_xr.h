@@ -32,6 +32,7 @@ extern qboolean xr_gripped;		// the left hand is holding the weapon's fore end
 extern int xr_reloadable;		// set by the client each frame: the weapon in hand takes a magazine
 extern int xr_currentBank;		// set by the client each frame: the weapon bank (1..6) of the weapon in hand, 0 = none
 #define XR_EVT_RELOAD  2		// a magazine from the pouch was brought to the weapon
+#define XR_EVT_DROP    4		// the weapon was thrown down on purpose
 
 qboolean XR_Init( int *w, int *h );
 qboolean XR_Active( void );

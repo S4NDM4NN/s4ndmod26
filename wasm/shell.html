@@ -182,7 +182,7 @@
       #touchControls .tcZone { position: absolute; top: 0; bottom: 0; touch-action: none; }
       #touchMoveZone { left: 0; width: 45%; }
       #touchLookZone { right: 0; width: 55%; }
-      /* --tcScale and --tcAlpha come from the cvars cl_touchScale / cl_touchAlpha (Touch Controls menu), see the poll below */
+      /* --tcAlpha comes from the cvar cl_touchAlpha (touch settings panel), see the poll below; --tcScale stays 1 (sizes are per group and per button) */
       #touchControls { --tcScale: 1; --tcAlpha: 1; --gsL: 1; --lox: 0px; --loy: 0px; --lk: calc(var(--tcScale) * var(--gsL)); --tcBase: calc(clamp(130px, 36vmin, 200px) * var(--lk)); --tcBtn: clamp(52px, 15vmin, 72px); opacity: var(--tcAlpha); }
       /* The buttons come in three groups, each scaled about its own screen corner by --tcScale: smaller controls are smaller AND closer
          together (same as the Android app's layout, cl_touch.c). */
@@ -216,6 +216,11 @@
       #touchControls .tcBase { position: absolute; width: var(--tcBase); height: var(--tcBase); transform: translate(-50%, -50%);
         border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.35); background: rgba(0, 0, 0, 0.25); pointer-events: none; opacity: 0.5; }
       #touchControls .tcBase.active { opacity: 1; }
+      #touchControls .tcBase.teSel { box-shadow: 0 0 0 5px rgba(255,200,79,0.6); }
+      /* the stick's resting circle is placed like a button: this invisible stand-in sits in the left group (so the group's transform and the
+         player's offset and size apply), and the visible circle and the touch zone round it follow its box (stickHome in the script) */
+      #touchControls #tcStickGhost { left: 22vmin; top: calc(100% - 36vmin); right: auto; bottom: auto; width: clamp(130px, 36vmin, 200px); height: clamp(130px, 36vmin, 200px); visibility: hidden; pointer-events: none;
+        transform: translate(var(--bdx, 0px), var(--bdy, 0px)) scale(var(--bs, 1)) translate(-50%, -50%); }
       #touchControls .tcBase.sprint { border-color: rgba(255, 200, 80, 0.95); box-shadow: 0 0 14px rgba(255, 200, 80, 0.6); }
       #touchControls .tcKnob { position: absolute; left: 50%; top: 50%; width: 42%; height: 42%; transform: translate(-50%, -50%);
         border-radius: 50%; background: rgba(255, 255, 255, 0.4); border: 2px solid rgba(255, 255, 255, 0.6); }
@@ -230,12 +235,12 @@
       #touchControls #tcGroupF { transform: none; }
       #touchControls .tcGroupC { transform-origin: calc(var(--gax, 0.5) * 100%) calc(var(--gay, 0.5) * 100%); }   /* a player-made group scales about where it was started */
       #touchControls .tcBtn.down { background: rgba(96, 128, 192, 0.7); }
-      #touchControls .tcBtn.small { width: calc(var(--tcBtn) * 0.8); height: calc(var(--tcBtn) * 0.8); font-size: 11px; }
+      #touchControls .tcBtn, #touchControls .tcBtn.small { width: calc(var(--tcBtn) * 0.8); height: calc(var(--tcBtn) * 0.8); font-size: 11px; }   /* one button size for all */
       /* right hand: Jump where the thumb rests (the rest of the right side is swipe-to-look and tap-to-fire),
          Crouch just below it, Reload up-left of it, weapon switch on the right edge */
       /* the same layout as the Android app's controls (cl_touch.c): centres measured from the screen edges */
-      #touchControls #tcJump { right: calc(28vmin + var(--tcBtn) * 0.9); bottom: calc(28vmin + var(--tcBtn) * 0.9); }   /* (an ordinary button: its default size multiplier is 1.4, DEFS below) */
-      #touchControls #tcCrouch { right: calc(8vmin + var(--tcBtn) * 0.5); bottom: calc(24vmin + var(--tcBtn) * 0.5); }
+      #touchControls #tcJump { right: calc(28vmin + var(--tcBtn) * 1.0); bottom: calc(28vmin + var(--tcBtn) * 1.0); font-size: 8px; }   /* (every button is the same size; Jump and Crouch start at a larger multiplier, DEFS below) */
+      #touchControls #tcCrouch { right: calc(8vmin + var(--tcBtn) * 0.6); bottom: calc(24vmin + var(--tcBtn) * 0.6); }
       #touchControls #tcReload { right: 58vmin; bottom: 38vmin; }
       #touchControls #tcNext { right: calc(8vmin + var(--tcBtn) * 0.4); bottom: calc(42vmin + var(--tcBtn) * 0.4); }
       #touchControls #tcPrev { right: calc(8vmin + var(--tcBtn) * 0.4); bottom: calc(56vmin + var(--tcBtn) * 0.4); }
@@ -512,6 +517,7 @@
         <div id="touchControls">
       <div id="touchMoveZone" class="tcZone"></div>
       <div id="touchLookZone" class="tcZone"></div>
+      <div id="touchMoveZone2" class="tcZone" style="top:0;bottom:auto;left:0;width:0;height:0;border-radius:50%"></div>   <!-- the stick's circle wherever it was put: starts the stick too -->
       <div id="tcMoveBase" class="tcBase" style="left:calc(22vmin * var(--lk) + var(--lox));top:calc(100% - 36vmin * var(--lk) + var(--loy))"><div class="tcKnob"></div></div>
       <div id="tcGroupR" class="tcGroup">
       <button id="tcJump" class="tcBtn" type="button">Jump</button>
@@ -522,6 +528,7 @@
       <button id="tcReload" class="tcBtn small" type="button">Reload</button>
       </div>
       <div id="tcGroupL" class="tcGroup">
+      <div id="tcStickGhost" class="tcBtn" style="pointer-events:none"></div>
       <button id="tcScope" class="tcBtn small" type="button">Scope</button>
       <button id="tcBinoc" class="tcBtn small" type="button">Binoc</button>
       <button id="tcLeanL" class="tcBtn small" type="button">&#8630; Lean</button>
@@ -540,8 +547,6 @@
     <div id="touchPanel"><div class="tpBox">
       <h3>TOUCH CONTROLS</h3>
       <div class="tpRow" data-cvar="cl_touchLookSens" data-lo="0.05" data-hi="0.6" data-def="0.2" data-step="0.01"><div class="tpHead"><span>Look sensitivity</span><span class="tpVal"></span></div>
-        <div class="tpCtl"><button class="tpStep" type="button" data-d="-1">&minus;</button><input type="range"><button class="tpStep" type="button" data-d="1">+</button></div></div>
-      <div class="tpRow" data-cvar="cl_touchScale" data-lo="0.5" data-hi="1.25" data-def="1" data-step="0.05" data-pct="1"><div class="tpHead"><span>Button size</span><span class="tpVal"></span></div>
         <div class="tpCtl"><button class="tpStep" type="button" data-d="-1">&minus;</button><input type="range"><button class="tpStep" type="button" data-d="1">+</button></div></div>
       <div class="tpRow" data-cvar="cl_touchAlpha" data-lo="0.3" data-hi="1" data-def="1" data-step="0.05" data-pct="1"><div class="tpHead"><span>Button opacity</span><span class="tpVal"></span></div>
         <div class="tpCtl"><button class="tpStep" type="button" data-d="-1">&minus;</button><input type="range"><button class="tpStep" type="button" data-d="1">+</button></div></div>
@@ -2400,7 +2405,9 @@
       }
 
       // floating stick: the base appears where the finger lands; deadzone, then (look only) a curve for fine aim
-      function makeStick(zone, base, out, onStart, onEnd) {
+      function makeStick(zoneArg, base, out, onStart, onEnd) {
+        var zones = Array.isArray(zoneArg) ? zoneArg : [zoneArg];
+        function onZones(type, fn, opt) { zones.forEach(function (z) { z.addEventListener(type, fn, opt); }); }
         var knob = base.firstElementChild, id = null, cx = 0, cy = 0, R = 60, home = [base.style.left, base.style.top];
         function vec(t) {
           var dx = (t.clientX - cx) / R, dy = (t.clientY - cy) / R, m = Math.sqrt(dx * dx + dy * dy);
@@ -2413,10 +2420,10 @@
         function find(list) { for (var i = 0; i < list.length; i++) if (list[i].identifier === id) return list[i]; return null; }
         function end() {
           id = null; out[0] = 0; out[1] = 0; knob.style.transform = '';
-          base.classList.remove('active'); base.style.left = home[0]; base.style.top = home[1];
+          base.classList.remove('active'); base.style.left = base.dataset.hl || home[0]; base.style.top = base.dataset.ht || home[1];
           pushAxes();
         }
-        zone.addEventListener('touchstart', function (e) {
+        onZones('touchstart', function (e) {
           e.preventDefault();
           if (id !== null) return;
           var t = e.changedTouches[0];
@@ -2426,7 +2433,7 @@
           vec(t); pushAxes();
           if (onStart) onStart(t);
         }, { passive: false });
-        zone.addEventListener('touchmove', function (e) {
+        onZones('touchmove', function (e) {
           e.preventDefault();
           var t = find(e.changedTouches); if (!t) return;
           vec(t); pushAxes();
@@ -2438,12 +2445,12 @@
           end();
           if (onEnd && onEnd.up) onEnd.up(t);
         }
-        zone.addEventListener('touchend', up, { passive: false });
-        zone.addEventListener('touchcancel', up, { passive: false });
+        onZones('touchend', up, { passive: false });
+        onZones('touchcancel', up, { passive: false });
         return { reset: function () { if (id !== null) end(); } };
       }
 
-      var moveStick = makeStick(document.getElementById('touchMoveZone'), document.getElementById('tcMoveBase'), moveV);
+      var moveStick = makeStick([document.getElementById('touchMoveZone'), document.getElementById('touchMoveZone2')], document.getElementById('tcMoveBase'), moveV);
 
       // swipe look: one finger at a time per element; each move sends the pixels moved since the last one
       function swipe(el, onStart, on) {
@@ -2592,9 +2599,7 @@
         if (dbg) dbg.textContent = 'touch: coarse=' + matchMedia('(pointer: coarse)').matches + ' active=' + a + ' connected=' + (window.Module && Module._connected) + ' shown=' + on + ' err=' + lastErr;
         if (on) {
           // size and opacity of the controls: the cvars the Touch Controls menu sets (same limits as the Android app)
-          var sc = parseFloat(call('wasm_get_cvar', 'string', ['string'], ['cl_touchScale'])),
-              al = parseFloat(call('wasm_get_cvar', 'string', ['string'], ['cl_touchAlpha']));
-          root.style.setProperty('--tcScale', String(isFinite(sc) ? Math.min(1.25, Math.max(0.5, sc)) : 1));
+          var al = parseFloat(call('wasm_get_cvar', 'string', ['string'], ['cl_touchAlpha']));      // (no overall size any more: sizes are per group and per button)
           root.style.setProperty('--tcAlpha', String(isFinite(al) ? Math.min(1, Math.max(0.3, al)) : 1));
           if (!editing) { layoutLoad(); layoutApply(); }
           // Scope / Binoc only exist when they would do something (class and weapon), as in the Android app
@@ -2686,7 +2691,6 @@
         call('wasm_set_cvar', null, ['string', 'string'], [row.dataset.cvar, String(v)]);
         tpShow(row, v);
         // the polling loop applies size/opacity every 200 ms; do it right away so the preview follows the finger
-        if (row.dataset.cvar === 'cl_touchScale') root.style.setProperty('--tcScale', String(v));
         if (row.dataset.cvar === 'cl_touchAlpha') root.style.setProperty('--tcAlpha', String(v));
       }
       tpRows.forEach(function (row) {
@@ -2712,12 +2716,12 @@
       // cl_touchButtons: single buttons the player moved, resized or took out of their group ("id:group,x,y,size", only the changed
       // ones; the same string the Android app uses, ids are its TB_ order).  In a group: x,y offset from the default spot in the group's
       // own space (thousandths of the screen); free (group 3): the centre's screen position.  Size in tenths.
-      var BIDS = ['tcJump', 'tcCrouch', 'tcReload', 'tcNext', 'tcPrev', 'tcLeanL', 'tcLeanR', 'tcUse', 'tcMenu', 'tcLimbo', 'tcScore', 'tcDrop', 'tcScope', 'tcBinoc', 'tcSet'];
-      var DEFG = [0, 0, 0, 0, 0, 1, 1, 1, 2, 2, 2, 0, 1, 1, 2];
-      var DEFS = [1.4, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1];                  // size multipliers a button starts at (Jump is just a bigger default)
+      var BIDS = ['tcJump', 'tcCrouch', 'tcReload', 'tcNext', 'tcPrev', 'tcLeanL', 'tcLeanR', 'tcUse', 'tcMenu', 'tcLimbo', 'tcScore', 'tcDrop', 'tcScope', 'tcBinoc', 'tcSet', 'tcStickGhost'];
+      var DEFG = [0, 0, 0, 0, 0, 1, 1, 1, 2, 2, 2, 0, 1, 1, 2, 1];
+      var DEFS = [1.8, 1.3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1];                  // size multipliers a button starts at (Jump and Crouch are just bigger defaults)
       var BEL = BIDS.map(function (id) { return document.getElementById(id); });
       var B = BIDS.map(function (id, i) { return { g: DEFG[i], x: 0, y: 0, s: DEFS[i] }; });
-      var SC = BIDS.indexOf('tcScope'), BN = BIDS.indexOf('tcBinoc');
+      var SC = BIDS.indexOf('tcScope'), BN = BIDS.indexOf('tcBinoc'), SK = BIDS.indexOf('tcStickGhost'), moveBase = document.getElementById('tcMoveBase');
       var te = document.getElementById('touchEdit'), teBoxes = Array.prototype.slice.call(te.querySelectorAll('.teBox')), sel = -1, selB = -1, editing = false;
       var drag = null, dropG = -1;
       function clampN(lo, v, hi) { return Math.min(hi, Math.max(lo, v)); }
@@ -2727,7 +2731,7 @@
           var ok = v.length === 9 && v.every(isFinite);
           L[g].dx = ok ? Math.min(1, Math.max(-1, v[g * 3])) : 0;
           L[g].dy = ok ? Math.min(1, Math.max(-1, v[g * 3 + 1])) : 0;
-          L[g].s = ok ? Math.min(1.4, Math.max(0.6, v[g * 3 + 2])) : 1;
+          L[g].s = ok ? Math.min(1.5, Math.max(0.4, v[g * 3 + 2])) : 1;
         }
         for (var c = 3; c < NG; c++) { L[c].dx = L[c].dy = 0; L[c].s = 1; CA[c].ax = CA[c].ay = 0.5; }
         // cl_touchGroups: "g:ax,ay,dx,dy,size" for each of the player's own groups (thousandths of the screen, size in tenths)
@@ -2736,7 +2740,7 @@
           if (!m || +m[1] < 3 || +m[1] >= NG) return;
           var g = +m[1];
           CA[g].ax = clampN(0, m[2] / 1000, 1); CA[g].ay = clampN(0, m[3] / 1000, 1);
-          L[g].dx = clampN(-1, m[4] / 1000, 1); L[g].dy = clampN(-1, m[5] / 1000, 1); L[g].s = clampN(0.6, m[6] / 10, 1.4);
+          L[g].dx = clampN(-1, m[4] / 1000, 1); L[g].dy = clampN(-1, m[5] / 1000, 1); L[g].s = clampN(0.4, m[6] / 10, 1.5);
         });
         B.forEach(function (b, i) { b.g = DEFG[i]; b.x = b.y = 0; b.s = DEFS[i]; });
         String(call('wasm_get_cvar', 'string', ['string'], ['cl_touchButtons']) || '').trim().split(/\s+/).forEach(function (tok) {
@@ -2744,7 +2748,7 @@
           if (!m) return;
           var id = +m[1], g = +m[2];
           if (id >= B.length || g > FREE) return;
-          B[id].g = g; B[id].x = clampN(-1.5, m[3] / 1000, 1.5); B[id].y = clampN(-1.5, m[4] / 1000, 1.5); B[id].s = clampN(0.5, m[5] / 10, 2);
+          B[id].g = g; B[id].x = clampN(-1.5, m[3] / 1000, 1.5); B[id].y = clampN(-1.5, m[4] / 1000, 1.5); B[id].s = clampN(0.5, m[5] / 10, 2.5);
         });
         bindBinoc();
       }
@@ -2785,24 +2789,23 @@
           if (!r.width) return;
           x0 = Math.min(x0, r.left); y0 = Math.min(y0, r.top); x1 = Math.max(x1, r.right); y1 = Math.max(y1, r.bottom);
         });
-        if (g === 1) {                       // the move stick's resting circle is part of the left thumb's group
-          var sb = document.getElementById('tcMoveBase').getBoundingClientRect();
-          if (sb.width) { x0 = Math.min(x0, sb.left); y0 = Math.min(y0, sb.top); x1 = Math.max(x1, sb.right); y1 = Math.max(y1, sb.bottom); }
-        }
         return x1 < x0 ? null : { x0: x0, y0: y0, x1: x1, y1: y1 };
       }
-      // the stick's home and size follow the left group (its element is outside the group: the stick is placed at the finger)
-      function leftStick() {
-        root.style.setProperty('--gsL', String(L[1].s));
-        root.style.setProperty('--lox', (L[1].dx * window.innerWidth) + 'px');
-        root.style.setProperty('--loy', (L[1].dy * window.innerHeight) + 'px');
+      // the visible stick circle, its home and its touch zone follow the stand-in's box (which sits in a group like a button)
+      function stickHome() {
+        var r = BEL[SK].getBoundingClientRect();
+        if (!r.width) return;
+        var cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2, z2 = document.getElementById('touchMoveZone2');
+        root.style.setProperty('--tcBase', r.width + 'px');
+        moveBase.dataset.hl = cx + 'px'; moveBase.dataset.ht = cy + 'px';
+        if (!moveBase.classList.contains('active')) { moveBase.style.left = cx + 'px'; moveBase.style.top = cy + 'px'; }
+        z2.style.left = cx + 'px'; z2.style.top = cy + 'px'; z2.style.width = z2.style.height = r.width + 'px'; z2.style.transform = 'translate(-50%, -50%)';
       }
       function layoutApply() {
         buttonsApply();
         for (var g = 0; g < NG; g++) {
           if (g >= 3) { GROUPS[g].style.setProperty('--gax', String(CA[g].ax)); GROUPS[g].style.setProperty('--gay', String(CA[g].ay)); }
           GROUPS[g].style.setProperty('--gdx', String(L[g].dx)); GROUPS[g].style.setProperty('--gdy', String(L[g].dy)); GROUPS[g].style.setProperty('--gs', String(L[g].s));
-          if (g === 1) leftStick();
           // keep the whole group on screen: shift it back by whatever sticks out (the offset is linear, so one step is exact)
           var b = groupBox(g), W = window.innerWidth, H = window.innerHeight;
           if (b) {
@@ -2810,10 +2813,10 @@
             if (sx || sy) {
               L[g].dx += sx / W; L[g].dy += sy / H;
               GROUPS[g].style.setProperty('--gdx', String(L[g].dx)); GROUPS[g].style.setProperty('--gdy', String(L[g].dy));
-              if (g === 1) leftStick();
-            }
+                }
           }
         }
+        stickHome();
       }
       function layoutStore() {
         var f = function (n) { return String(Math.round(n * 1000) / 1000); };
@@ -2838,6 +2841,7 @@
           box.classList.toggle('sel', boxes ? g === dropG : g === sel);
         });
         BEL.forEach(function (el, i) { el.classList.toggle('teSel', i === selB || (i === BN && selB === SC)); });
+        moveBase.classList.toggle('teSel', selB === SK);
         var lab = document.getElementById('teLabel');
         lab.textContent = selB >= 0 ? 'Button ' + Math.round(B[selB].s * 100) + '%' : (sel >= 0 ? 'Group ' + Math.round(L[sel].s * 100) + '%' : 'Tap to select');
         lab.classList.toggle('on', sel >= 0 || selB >= 0);
@@ -2872,8 +2876,6 @@
           if (!r.width) return;
           P[0].push((r.left + r.right) / 2); P[1].push((r.top + r.bottom) / 2); R.push(r.width / 2); OG.push(B[i].g);
         });
-        var sb = document.getElementById('tcMoveBase').getBoundingClientRect();
-        if (sb.width) { P[0].push((sb.left + sb.right) / 2); P[1].push((sb.top + sb.bottom) / 2); R.push(sb.width / 2); OG.push(1); }
         var n = R.length, c = [cx, cy], guide = [-1, -1], sp = [null, null], mid = [window.innerWidth / 2, window.innerHeight / 2];
         for (var ax = 0; ax < 2; ax++) {
           var best = T, snap = c[ax], got = false, spacing = null, other = c[1 - ax], k, a, b;
@@ -3044,9 +3046,9 @@
         }
       }
       function teSize(d) {
-        if (selB >= 0) { var b = B[selB]; b.s = clampN(0.5, Math.round((b.s + d) * 10) / 10, 2); bindBinoc(); layoutApply(); if (d > 0) pushNeighbours(selB); buttonsStore(); editRefresh(); return; }
+        if (selB >= 0) { var b = B[selB]; b.s = clampN(0.5, Math.round((b.s + d) * 10) / 10, 2.5); bindBinoc(); layoutApply(); if (d > 0) pushNeighbours(selB); buttonsStore(); editRefresh(); return; }
         if (sel < 0) return;
-        L[sel].s = Math.min(1.4, Math.max(0.6, Math.round((L[sel].s + d) * 10) / 10)); layoutApply(); layoutStore(); editRefresh();
+        L[sel].s = Math.min(1.5, Math.max(0.4, Math.round((L[sel].s + d) * 10) / 10)); layoutApply(); layoutStore(); editRefresh();
       }
       document.getElementById('teMinus').addEventListener('click', function () { teSize(-0.1); });
       document.getElementById('tePlus').addEventListener('click', function () { teSize(0.1); });

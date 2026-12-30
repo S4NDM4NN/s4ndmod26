@@ -2582,7 +2582,6 @@ void CL_InitInput( void ) {
 	cl_touchLookAccel = Cvar_Get( "cl_touchLookAccel", "1.5", CVAR_ARCHIVE );
 	// size and opacity of the on-screen buttons and stick (1 = the default size / fully opaque).  Set from the Touch
 	// Controls menu; the Android controls (cl_touch.c) and the browser's (wasm/shell.html) both read them.
-	Cvar_Get( "cl_touchScale", "1", CVAR_ARCHIVE );
 	Cvar_Get( "cl_touchAlpha", "1", CVAR_ARCHIVE );
 	// where the button groups sit and how big each is ("dx dy size" for the right-thumb, left-thumb and top-row groups; cl_touch.c)
 	Cvar_Get( "cl_touchLayout", "0 0 1 0 0 1 0 0 1", CVAR_ARCHIVE );

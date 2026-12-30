@@ -22,7 +22,7 @@ exactly as with a controller.  Everything here is in screen pixels (the renderer
 
 enum { OWN_NONE = 0, OWN_MOVE, OWN_LOOK, OWN_BTN };
 
-enum { TB_JUMP, TB_CROUCH, TB_RELOAD, TB_NEXT, TB_PREV, TB_LEANL, TB_LEANR, TB_USE, TB_MENU, TB_LIMBO, TB_SCORES, TB_DROP, TB_SCOPE, TB_BINOC, TB_SETTINGS, TB_COUNT };
+enum { TB_JUMP, TB_CROUCH, TB_RELOAD, TB_NEXT, TB_PREV, TB_LEANL, TB_LEANR, TB_USE, TB_MENU, TB_LIMBO, TB_SCORES, TB_DROP, TB_SCOPE, TB_BINOC, TB_SETTINGS, TB_STICK, TB_COUNT };      // (TB_STICK: the move stick's resting circle; not a button, but placed and sized like one)
 
 typedef struct {
 	const char *label;
@@ -48,6 +48,7 @@ static const tbDef_t tbDefs[TB_COUNT] = {
 	{ "Scope",  "weapalt",    NULL,         qtrue,  qfalse },   // only with the Mauser (soldier)
 	{ "Binoc",  "+zoom",      "-zoom",      qtrue,  qfalse },   // only for the lieutenant
 	{ "Set",    "touchsettings", NULL,      qtrue,  qfalse },   // the touch settings panel (below)
+	{ "",       NULL,         NULL,         qfalse, qfalse },     // TB_STICK
 };
 
 typedef struct {
@@ -67,7 +68,7 @@ static float idleBaseX, idleBaseY;
 
 // Button groups: the right thumb's, the left thumb's, the top menu row.  The player can move each one and size it on its own
 // (the layout editor below); the setting is the cvar cl_touchLayout: "dx dy size" for each group in that order, dx/dy as a
-// share of the screen's width/height from where the group sits by default, size a multiplier on top of cl_touchScale.
+// share of the screen's width/height from where the group sits by default, size a multiplier.
 // Three groups come with the template; the player's own (GR_CUSTOM...) are made by dropping a button in empty space, and go away
 // when their last button leaves.  GR_FREE is only the state of a button in the air (or when every custom slot is taken).
 enum { GR_RIGHT, GR_LEFT, GR_TOP, GR_CUSTOM, GR_COUNT = GR_CUSTOM + 3, GR_FREE = GR_COUNT };
@@ -80,7 +81,7 @@ static float grK[GR_COUNT], grAx[GR_COUNT], grAy[GR_COUNT], grOxPx[GR_COUNT], gr
 // Per button (cl_touchButtons): the group it is in (GR_FREE: none), where it sits and how big it is.  Only buttons that differ from the
 // template are stored, as "id:group,x,y,size" (x and y in thousandths of the screen's width/height, size in tenths):
 //   in a group: x,y are an offset from the button's default spot, in the group's own (unscaled) space, so the group still scales it;
-//   free:       x,y are the screen position of its centre; it is sized by cl_touchScale only.
+//   free:       x,y are the screen position of its centre; it keeps its own size only.
 static int   btnG[TB_COUNT];                                        // current group
 static float btnOx[TB_COUNT], btnOy[TB_COUNT], btnS[TB_COUNT];     // offset or position (shares of the screen), own size multiplier
 static float btnDefX[TB_COUNT], btnDefY[TB_COUNT], btnDefR[TB_COUNT];   // the template's spot and radius (before any scaling)
@@ -93,16 +94,16 @@ static int TouchGroupOf( int i ) {
 	switch ( i ) {
 	case TB_JUMP: case TB_CROUCH: case TB_RELOAD: case TB_NEXT: case TB_PREV: case TB_DROP:
 		return GR_RIGHT;
-	case TB_LEANL: case TB_LEANR: case TB_USE: case TB_SCOPE: case TB_BINOC:
+	case TB_LEANL: case TB_LEANR: case TB_USE: case TB_SCOPE: case TB_BINOC: case TB_STICK:
 		return GR_LEFT;
 	default:
 		return GR_TOP;
 	}
 }
 
-// every button is the same size to begin with; Jump just starts at a larger multiplier (so it is an ordinary button the player can size)
+// One button size (the "normal" 100%); Jump and Crouch just start at a larger multiplier, so they are ordinary buttons the player can size
 static float TouchDefSize( int i ) {
-	return i == TB_JUMP ? 1.4f : 1.0f;
+	return i == TB_JUMP ? 1.8f : ( i == TB_CROUCH ? 1.3f : 1.0f );
 }
 
 static void TouchButtonsLoad( void ) {
@@ -124,7 +125,7 @@ static void TouchButtonsLoad( void ) {
 		btnG[id] = g;
 		btnOx[id] = TouchClampF( -1.5f, x / 1000.0f, 1.5f );
 		btnOy[id] = TouchClampF( -1.5f, y / 1000.0f, 1.5f );
-		btnS[id] = TouchClampF( 0.5f, sz / 10.0f, 2.0f );
+		btnS[id] = TouchClampF( 0.5f, sz / 10.0f, 2.5f );
 	}
 	// Scope and Binoc share one spot and are never shown together: Binoc follows Scope
 	btnG[TB_BINOC] = btnG[TB_SCOPE];
@@ -176,7 +177,7 @@ static void TouchGroupsLoad( void ) {
 		grAny[g] = TouchClampF( 0.0f, ay / 1000.0f, 1.0f );
 		grDx[g] = TouchClampF( -1.0f, dx / 1000.0f, 1.0f );
 		grDy[g] = TouchClampF( -1.0f, dy / 1000.0f, 1.0f );
-		grS[g] = TouchClampF( 0.6f, sz / 10.0f, 1.4f );
+		grS[g] = TouchClampF( 0.4f, sz / 10.0f, 1.5f );
 	}
 }
 
@@ -213,7 +214,7 @@ static void TouchLayoutLoad( void ) {
 	for ( i = 0; i < GR_CUSTOM; i++ ) {
 		grDx[i] = n == 9 ? TouchClampF( -1.0f, v[i * 3], 1.0f ) : 0.0f;
 		grDy[i] = n == 9 ? TouchClampF( -1.0f, v[i * 3 + 1], 1.0f ) : 0.0f;
-		grS[i]  = n == 9 ? TouchClampF( 0.6f, v[i * 3 + 2], 1.4f ) : 1.0f;
+		grS[i]  = n == 9 ? TouchClampF( 0.4f, v[i * 3 + 2], 1.5f ) : 1.0f;
 	}
 	TouchGroupsLoad();
 }
@@ -281,17 +282,16 @@ static void TouchLayout( void ) {
 	}
 	v = ( lyW < lyH ? lyW : lyH ) / 100.0f;             // 1 vmin in pixels
 	vcss = v / lyDp;
-	// cl_touchScale (touch settings panel) resizes the buttons and the stick, and the groups of buttons move toward their
-	// screen corner as they shrink (see the end of this function), so smaller controls sit closer together
-	scale = TouchClamp( 0.5f, Cvar_VariableValue( "cl_touchScale" ), 1.25f );
+	// (there used to be an overall button size, cl_touchScale; sizes are per group and per button now, and a saved value is ignored)
+	scale = 1.0f;
 	lyBtn  = TouchClamp( 52.0f, 15.0f * vcss, 72.0f ) * lyDp;      // the unscaled layout is laid out first
 	lyBase = TouchClamp( 110.0f, 30.0f * vcss, 170.0f ) * lyDp;
 	b  = lyBtn;
 	sm = lyBtn * 0.8f;
 
 #define PLACE( i, cx, cy, size ) do { btnX[i] = (cx); btnY[i] = (cy); btnR[i] = (size) * 0.5f; } while ( 0 )
-	PLACE( TB_JUMP,   lyW - 28 * v - b * 0.7f, lyH - 28 * v - b * 0.7f, b );       // (drawn at 1.4 times this: its default size)
-	PLACE( TB_CROUCH, lyW - 8 * v - b * 0.5f,  lyH - 24 * v - b * 0.5f, b );
+	PLACE( TB_JUMP,   lyW - 28 * v - b * 0.7f, lyH - 28 * v - b * 0.7f, sm );      // (every button is `sm` wide; Jump and Crouch start at a larger size multiplier, TouchDefSize)
+	PLACE( TB_CROUCH, lyW - 8 * v - b * 0.5f,  lyH - 24 * v - b * 0.5f, sm );
 	// level with Jump, a clear gap to its left (it used to touch the Jump circle)
 	PLACE( TB_RELOAD, lyW - 58 * v, lyH - 38 * v, sm );
 	PLACE( TB_NEXT,   lyW - 8 * v - sm * 0.5f,  lyH - 42 * v - sm * 0.5f, sm );
@@ -307,10 +307,8 @@ static void TouchLayout( void ) {
 	// left side, beside Use: the left thumb scopes in, the right one fires
 	PLACE( TB_SCOPE,  28 * v + sm * 1.3f, lyH - 61 * v, sm );
 	PLACE( TB_BINOC,  28 * v + sm * 1.3f, lyH - 61 * v, sm );     // never both at once
+	PLACE( TB_STICK, 22 * v, lyH - 36 * v, lyBase );              // the stick's resting circle (a button-like thing the player can move and size)
 #undef PLACE
-
-	idleBaseX = 22 * v;
-	idleBaseY = lyH - 36 * v;
 
 	// The player's own placement of single buttons (cl_touchButtons) on top of the template: a button in a group is moved and sized
 	// in the group's own space (so the group still scales it); a free button is put at its screen position.
@@ -347,7 +345,7 @@ static void TouchLayout( void ) {
 				ax = grAnx[g] * lyW;
 				ay = grAny[g] * lyH;
 			}
-			float k = scale * grS[g], x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f, ox, oy, sx = 0.0f, sy = 0.0f, sr = 0.0f;
+			float k = scale * grS[g], x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f, ox, oy;
 
 			for ( i = 0; i < TB_COUNT; i++ ) {
 				if ( btnG[i] != g ) {
@@ -360,16 +358,6 @@ static void TouchLayout( void ) {
 				if ( btnY[i] - btnR[i] < y0 ) y0 = btnY[i] - btnR[i];
 				if ( btnX[i] + btnR[i] > x1 ) x1 = btnX[i] + btnR[i];
 				if ( btnY[i] + btnR[i] > y1 ) y1 = btnY[i] + btnR[i];
-			}
-			if ( g == GR_LEFT ) {
-				// the move stick's resting circle is part of the left thumb's group: it shrinks and moves with it
-				sr = lyBase * 0.5f * k;
-				sx = ax + ( idleBaseX - ax ) * k;
-				sy = ay + ( idleBaseY - ay ) * k;
-				if ( sx - sr < x0 ) x0 = sx - sr;
-				if ( sy - sr < y0 ) y0 = sy - sr;
-				if ( sx + sr > x1 ) x1 = sx + sr;
-				if ( sy + sr > y1 ) y1 = sy + sr;
 			}
 			grHas[g] = x1 >= x0;
 			grK[g] = k; grAx[g] = ax; grAy[g] = ay;
@@ -386,11 +374,6 @@ static void TouchLayout( void ) {
 					btnY[i] += oy;
 				}
 			}
-			if ( g == GR_LEFT ) {
-				idleBaseX = sx + ox;
-				idleBaseY = sy + oy;
-				lyBase *= k;
-			}
 			grDx[g] = ox / lyW;                 // what the clamp left: the editor moves from here
 			grDy[g] = oy / lyH;
 			grOxPx[g] = ox; grOyPx[g] = oy;
@@ -403,6 +386,10 @@ static void TouchLayout( void ) {
 				btnY[i] = TouchClamp( btnR[i], btnY[i], lyH - btnR[i] );
 			}
 		}
+		// the stick is placed and sized like a button now: what the rest of the code reads is its resting circle
+		idleBaseX = btnX[TB_STICK];
+		idleBaseY = btnY[TB_STICK];
+		lyBase = btnR[TB_STICK] * 2.0f;
 		lyBtn  *= scale;
 	}
 }
@@ -571,7 +558,7 @@ Opened by the Set button (top left) or the `touchsettings` command (Controls > M
 panel in the middle of the screen with big sliders for look sensitivity, button size and button opacity, over the real
 controls (still drawn, so a change is seen as it is made).  While it is open every touch goes to it and the game gets none.
 */
-enum { PS_SENS, PS_SCALE, PS_ALPHA, PS_COUNT };
+enum { PS_SENS, PS_ALPHA, PS_COUNT };
 
 static const struct {
 	const char *label, *cvar;
@@ -579,7 +566,6 @@ static const struct {
 	qboolean percent;
 } psDefs[PS_COUNT] = {
 	{ "Look sensitivity", "cl_touchLookSens", 0.05f, 0.6f, 0.2f, 0.01f, qfalse },
-	{ "Button size",      "cl_touchScale",    0.5f,  1.25f, 1.0f, 0.05f, qtrue  },
 	{ "Button opacity",   "cl_touchAlpha",    0.3f,  1.0f, 1.0f, 0.05f, qtrue  },
 };
 
@@ -845,14 +831,6 @@ static void TouchFreezeBoxes( int skip ) {
 			if ( btnX[i] + btnR[i] > x1 ) x1 = btnX[i] + btnR[i];
 			if ( btnY[i] + btnR[i] > y1 ) y1 = btnY[i] + btnR[i];
 		}
-		if ( g == GR_LEFT ) {                              // the stick's resting circle is always in the left group
-			float sr = lyBase * 0.5f;
-
-			if ( idleBaseX - sr < x0 ) x0 = idleBaseX - sr;
-			if ( idleBaseY - sr < y0 ) y0 = idleBaseY - sr;
-			if ( idleBaseX + sr > x1 ) x1 = idleBaseX + sr;
-			if ( idleBaseY + sr > y1 ) y1 = idleBaseY + sr;
-		}
 		frzHas[g] = x1 >= x0;
 		frzBox[g][0] = x0; frzBox[g][1] = y0; frzBox[g][2] = x1; frzBox[g][3] = y1;
 	}
@@ -897,8 +875,6 @@ static void TouchSnap( int self, float rs, float *px, float *py ) {
 		ox[n] = btnX[i]; oy[n] = btnY[i]; orad[n] = btnR[i]; og[n] = btnG[i];
 		n++;
 	}
-	ox[n] = idleBaseX; oy[n] = idleBaseY; orad[n] = lyBase * 0.5f; og[n] = GR_LEFT;
-	n++;
 	c[0] = *px; c[1] = *py;
 	P[0] = ox; P[1] = oy;
 	for ( ax = 0; ax < 2; ax++ ) {
@@ -1076,13 +1052,13 @@ static void TouchEditEvent( int type, int id, float x, float y ) {
 			}
 			if ( step != 0.0f ) {
 				if ( editBtn >= 0 ) {
-					btnS[editBtn] = TouchClamp( 0.5f, floorf( ( btnS[editBtn] + step ) * 10.0f + 0.5f ) / 10.0f, 2.0f );
+					btnS[editBtn] = TouchClamp( 0.5f, floorf( ( btnS[editBtn] + step ) * 10.0f + 0.5f ) / 10.0f, 2.5f );
 					TouchButtonsStore();
 					if ( step > 0.0f ) {
 						TouchPushNeighbours( editBtn );
 					}
 				} else {
-					grS[editSel] = TouchClamp( 0.6f, floorf( ( grS[editSel] + step ) * 10.0f + 0.5f ) / 10.0f, 1.4f );
+					grS[editSel] = TouchClamp( 0.4f, floorf( ( grS[editSel] + step ) * 10.0f + 0.5f ) / 10.0f, 1.5f );
 					TouchLayoutStore();
 				}
 			}
@@ -1418,7 +1394,7 @@ void CL_TouchEvent( int type, int id, float x, float y ) {
 		for ( i = 0; i < TB_COUNT; i++ ) {
 			float dx = x - btnX[i], dy = y - btnY[i], r = btnR[i] + slop;
 
-			if ( !TouchBtnVisible( i ) ) {
+			if ( i == TB_STICK || !TouchBtnVisible( i ) ) {          // (the stick's circle is not a button)
 				continue;
 			}
 
@@ -1429,7 +1405,7 @@ void CL_TouchEvent( int type, int id, float x, float y ) {
 				return;
 			}
 		}
-		if ( x < lyW * 0.45f ) {
+		if ( x < lyW * 0.45f || ( x - idleBaseX ) * ( x - idleBaseX ) + ( y - idleBaseY ) * ( y - idleBaseY ) <= lyBase * lyBase * 0.3f ) {     // (the left of the screen, or on the stick's circle wherever the player put it)
 			if ( OwnerBusy( OWN_MOVE ) ) {
 				return;
 			}
@@ -1633,6 +1609,9 @@ static void TouchDrawControls( void ) {
 		// crouch is a toggle: it stays lit for as long as the player is crouching, not only under the finger
 		qboolean on = btnDown[i] || ( i == TB_CROUCH && crouchOn );
 
+		if ( i == TB_STICK ) {
+			continue;                                   // (drawn above)
+		}
 		if ( !TouchBtnVisible( i ) ) {
 			if ( btnDown[i] ) {
 				TouchButtonRelease( i );        // it went away under the finger (weapon switched)

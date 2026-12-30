@@ -439,6 +439,42 @@ static void R_XRHandEntities( const refdef_t *fd ) {
 	}
 #undef TO_HAND_POINT
 }
+
+/*
+==================
+R_XRHandPolys
+
+VR: the same for polygons drawn on the weapon (the scope on a rifle).  The game puts the ones with the shader "*vrgun"
+or "*scopegun" where the weapon would be in the view's frame, as it does the weapon entity; they follow the controller as
+the weapon does, with this frame's pose, instead of the pose the game last heard of.
+==================
+*/
+static void R_XRHandPolys( const refdef_t *fd ) {
+	int i, k, a;
+	vec3_t gunOfs, base;
+
+	gunOfs[0] = ri.Cvar_Get( "vr_gunx", "0", CVAR_ARCHIVE )->value;
+	gunOfs[1] = ri.Cvar_Get( "vr_guny", "0", CVAR_ARCHIVE )->value;
+	gunOfs[2] = ri.Cvar_Get( "vr_gunz", "0", CVAR_ARCHIVE )->value;
+	VectorAdd( fd->vieworg, xr_hand.offset, base );
+
+	for ( i = 0; i < tr.refdef.numPolys; i++ ) {
+		srfPoly_t *poly = &tr.refdef.polys[i];
+		const char *name = R_GetShaderByHandle( poly->hShader )->name;
+
+		if ( strcmp( name, "*vrgun" ) && strcmp( name, "*scopegun" ) ) {
+			continue;
+		}
+		for ( k = 0; k < poly->numVerts; k++ ) {
+			vec3_t rel, loc, *p = &poly->verts[k].xyz;
+
+			VectorSubtract( *p, fd->vieworg, rel );
+			for ( a = 0; a < 3; a++ ) loc[a] = DotProduct( rel, fd->viewaxis[a] ) - gunOfs[a];
+			VectorCopy( base, *p );
+			for ( a = 0; a < 3; a++ ) VectorMA( *p, loc[a], xr_hand.axis[a], *p );
+		}
+	}
+}
 #endif
 
 /*
@@ -538,6 +574,13 @@ void RE_RenderScene( const refdef_t *fd ) {
 
 	tr.refdef.numPolys = r_numpolys - r_firstScenePoly;
 	tr.refdef.polys = &backEndData->polys[r_firstScenePoly];
+
+#ifdef __ANDROID__
+	if ( xr_pass >= XR_PASS_LEFT && xr_hand.valid && fd->width == glConfig.vidWidth && fd->height == glConfig.vidHeight &&
+		 !( fd->rdflags & RDF_NOWORLDMODEL ) ) {
+		R_XRHandPolys( fd );
+	}
+#endif
 
 	// turn off dynamic lighting globally by clearing all the
 	// dlights if it needs to be disabled or if vertex lighting is enabled

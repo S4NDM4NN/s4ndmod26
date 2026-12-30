@@ -2065,28 +2065,62 @@ CG_VRFlat
 A flat polygon of one colour in the world, both ways round, depth-tested ("*vrsolid").
 ==============
 */
-static qhandle_t vrSolidShader, vrScopeShader;
+static qhandle_t vrSolidShader, vrScopeShader, vrGunSolidShader, vrGunScopeShader;
+
+// While on, the parts being drawn ride with the weapon hand: each point (given in the world, where the weapon is as the game last
+// heard) is turned into the point of the view's frame the renderer moves to the controller as it does the weapon entity
+// (see R_XRHandPolys), and the parts use the shaders "*vrgun" / "*scopegun" that mark them for it.
+static struct {
+	qboolean on;
+	vec3_t hand, ax[3], ofs;
+} vrGunMap;
+
+static void CG_VRGunPoint( const vec3_t p, vec3_t out ) {
+	vec3_t rel;
+	float l[3];
+	int a;
+
+	VectorSubtract( p, vrGunMap.hand, rel );
+	for ( a = 0; a < 3; a++ ) {
+		l[a] = DotProduct( rel, vrGunMap.ax[a] ) + vrGunMap.ofs[a];
+	}
+	VectorCopy( cg.refdef.vieworg, out );
+	for ( a = 0; a < 3; a++ ) {
+		VectorMA( out, l[a], cg.refdef.viewaxis[a], out );
+	}
+}
 
 static void CG_VRFlat( int n, vec3_t *pts, const byte rgba[4] ) {
 	polyVert_t v[24];
+	qhandle_t sh;
 	int i;
 
 	if ( !vrSolidShader ) {
 		vrSolidShader = trap_R_RegisterShader( "*vrsolid" );
+		vrGunSolidShader = trap_R_RegisterShader( "*vrgun" );
 	}
+	sh = vrGunMap.on ? vrGunSolidShader : vrSolidShader;
 	if ( n > 24 ) {
 		n = 24;
 	}
 	for ( i = 0; i < n; i++ ) {
-		VectorCopy( pts[i], v[i].xyz );
+		if ( vrGunMap.on ) {
+			CG_VRGunPoint( pts[i], v[i].xyz );
+		} else {
+			VectorCopy( pts[i], v[i].xyz );
+		}
 		v[i].st[0] = v[i].st[1] = 0;
 		memcpy( v[i].modulate, rgba, 4 );
 	}
-	trap_R_AddPolyToScene( vrSolidShader, n, v );
+	trap_R_AddPolyToScene( sh, n, v );
 	for ( i = 0; i < n; i++ ) {
-		VectorCopy( pts[n - 1 - i], v[i].xyz );
+		if ( vrGunMap.on ) {
+			CG_VRGunPoint( pts[n - 1 - i], v[i].xyz );
+		} else {
+			VectorCopy( pts[n - 1 - i], v[i].xyz );
+		}
 	}
-	trap_R_AddPolyToScene( vrSolidShader, n, v );
+	trap_R_AddPolyToScene( sh, n, v );
 }
 
 /*
@@ -2166,6 +2200,7 @@ static void CG_VRLens( const vec3_t c, const vec3_t rt, const vec3_t up, const v
 
 	if ( !vrScopeShader ) {
 		vrScopeShader = trap_R_RegisterShader( "*scopeview" );
+		vrGunScopeShader = trap_R_RegisterShader( "*scopegun" );
 	}
 	for ( i = 0; i < 20; i++ ) {
 		float ang = i * 2.0f * M_PI / 20.0f, x = cos( ang ), y = sin( ang );
@@ -2180,12 +2215,21 @@ static void CG_VRLens( const vec3_t c, const vec3_t rt, const vec3_t up, const v
 	}
 	if ( live ) {
 		polyVert_t w[20];
+		qhandle_t sh = vrGunMap.on ? vrGunScopeShader : vrScopeShader;
 
-		trap_R_AddPolyToScene( vrScopeShader, 20, v );
+		if ( vrGunMap.on ) {
+			for ( i = 0; i < 20; i++ ) {
+				vec3_t q;
+
+				CG_VRGunPoint( v[i].xyz, q );
+				VectorCopy( q, v[i].xyz );
+			}
+		}
+		trap_R_AddPolyToScene( sh, 20, v );
 		for ( i = 0; i < 20; i++ ) {
 			w[i] = v[19 - i];
 		}
-		trap_R_AddPolyToScene( vrScopeShader, 20, w );
+		trap_R_AddPolyToScene( sh, 20, w );
 	} else {
 		vec3_t ring[20];
 
@@ -2320,11 +2364,14 @@ static void CG_VRScopeOnGun( const vec3_t muzzle, const vec3_t fwd, const vec3_t
 	CG_VRLens( c, rt, up, toEye, 1.45f, 1.0f, near );
 
 	if ( near ) {
-		float fov = CG_VRCvarFloat( "vr_scopeFov", 14.0f );
+		// the picture shows 1/zoom of the angle the lens covers in the eye, so it is a magnifier at any distance
+		float zoom = CG_VRCvarFloat( "vr_scopeZoom", 4.0f ), fov;
 
 		if ( cg.snap->ps.weapon == WP_FG42SCOPE ) {
-			fov *= 1.4f;
+			zoom /= 1.4f;
 		}
+		fov = 2.0f * atan( 1.45f / dist ) * 180.0f / M_PI / zoom;
+		fov = fov < 1.5f ? 1.5f : ( fov > 25.0f ? 25.0f : fov );
 		vrScope.active = qtrue;
 		VectorMA( muzzle, 2.0f, fwd, vrScope.origin );
 		VectorCopy( fwd, vrScope.fwd );
@@ -2396,7 +2443,20 @@ static void CG_VRBinoculars( const vec3_t hand, const vec3_t fwdIn ) {
 	VectorCopy( fwd, vrScope.fwd );
 	VectorCopy( lft, vrScope.left );
 	VectorCopy( up, vrScope.up );
-	vrScope.fov = CG_VRCvarFloat( "vr_binocFov", 16.0f );
+	{
+		vec3_t d;
+		float dist, fov;
+
+		VectorSubtract( cg.refdef.vieworg, c, d );
+		dist = VectorLength( d );
+
+		if ( dist < 3.0f ) {
+			dist = 3.0f;
+		}
+		// 1/zoom of the angle the lens covers in the eye
+		fov = 2.0f * atan( 1.3f * 1.6f / dist ) * 180.0f / M_PI / CG_VRCvarFloat( "vr_binocZoom", 5.0f );
+		vrScope.fov = fov < 2.0f ? 2.0f : ( fov > 30.0f ? 30.0f : fov );
+	}
 }
 
 /*
@@ -2507,7 +2567,20 @@ void CG_VRAddOverlay( void ) {
 		if ( CG_VRMuzzleWorld( muz ) ) {
 			VectorSet( gf, v[8], v[9], v[10] );
 			VectorSet( gu, v[12], v[13], v[14] );
+			// the scope is drawn riding with the weapon hand (renderer: R_XRHandPolys): its parts are placed by the hand's axes
+			VectorSet( vrGunMap.hand, v[5], v[6], v[7] );
+			VectorCopy( gf, vrGunMap.ax[0] );
+			VectorNormalize( vrGunMap.ax[0] );
+			VectorCopy( gu, vrGunMap.ax[2] );
+			CrossProduct( vrGunMap.ax[2], vrGunMap.ax[0], vrGunMap.ax[1] );
+			VectorNormalize( vrGunMap.ax[1] );
+			CrossProduct( vrGunMap.ax[0], vrGunMap.ax[1], vrGunMap.ax[2] );
+			vrGunMap.ofs[0] = CG_VRCvarFloat( "vr_gunx", 0.0f );
+			vrGunMap.ofs[1] = CG_VRCvarFloat( "vr_guny", 0.0f );
+			vrGunMap.ofs[2] = CG_VRCvarFloat( "vr_gunz", 0.0f );
+			vrGunMap.on = qtrue;
 			CG_VRScopeOnGun( muz, gf, gu );
+			vrGunMap.on = qfalse;
 		}
 	}
 

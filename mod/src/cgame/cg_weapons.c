@@ -2326,7 +2326,7 @@ static void CG_VRScopeOnGun( const vec3_t muzzle, const vec3_t fwd, const vec3_t
 	static const byte black[4] = { 22, 24, 27, 255 }, steel[4] = { 66, 70, 76, 255 }, bell[4] = { 14, 15, 17, 255 };
 	vec3_t up, rt, lft, a, b, c, toEye, d;
 	float len = 44.0f, top = 3.0f, s0, s1, h, dist, lensR = 1.45f;
-	qboolean near;
+	qboolean near, atEye;
 
 	// make the three axes square to each other
 	VectorCopy( upIn, up );
@@ -2368,7 +2368,16 @@ static void CG_VRScopeOnGun( const vec3_t muzzle, const vec3_t fwd, const vec3_t
 	VectorSubtract( cg.refdef.vieworg, c, d );
 	dist = VectorNormalize( d );
 	near = ( dist < 45.0f && DotProduct( d, fwd ) < -0.3f ) ? qtrue : qfalse;
-	if ( near && dist < 12.0f && DotProduct( d, fwd ) < -0.85f ) {
+	// (in at 18 units and 37 degrees of the scope's axis, out again past 24 units or 50 degrees: easy to get into, and a clear
+	// step away to leave)
+	{
+		static qboolean ringOn;
+		float cosEye = DotProduct( d, fwd );
+
+		ringOn = ( near && ( ringOn ? ( dist < 24.0f && cosEye < -0.65f ) : ( dist < 18.0f && cosEye < -0.8f ) ) ) ? qtrue : qfalse;
+		atEye = ringOn;
+	}
+	if ( atEye ) {
 		// the scope is at the eye: the lens grows to fill a fixed part of the view (so there is a picture to aim by, whatever
 		// the eye relief), a black ring round it shuts out the rest, and the rifle itself is not drawn
 		int k;

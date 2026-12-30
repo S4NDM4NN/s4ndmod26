@@ -1373,10 +1373,17 @@ static void updatePouches( void )
 
 		{
 			// the weapon brought up to the eye and pointed ahead: aiming (a scoped rifle then raises its scope)
-			float yaw = DEG2RAD( headYaw + xr_bodyYaw ), hx = cos( yaw ), hy2 = sin( yaw ), gl = sqrtf( xr_hand.axis[0][0] * xr_hand.axis[0][0] + xr_hand.axis[0][1] * xr_hand.axis[0][1] );
+			// ... measured along the gaze, whichever way the head is tilted: aiming down a slope the eye line points down, and
+			// the hand that comes up to the eye is down with it
+			float yaw = DEG2RAD( headYaw + xr_bodyYaw ), pit = DEG2RAD( headPitch );
+			float gx = cos( pit ) * cos( yaw ), gy = cos( pit ) * sin( yaw ), gz = -sin( pit );	// the gaze, in the world
+			float lg[3] = { cos( pit ), 0.0f, -sin( pit ) };										// the gaze, in the head-yaw frame of p
+			float along = p[0] * lg[0] + p[1] * lg[1] + p[2] * lg[2];
+			float off[3] = { p[0] - along * lg[0], p[1] - along * lg[1], p[2] - along * lg[2] };
+			float lateral = sqrtf( off[0] * off[0] + off[1] * off[1] + off[2] * off[2] );
 
-			xr_gunRaised = ( p[0] > 0.0f && p[0] < 0.55f && fabsf( p[1] ) < 0.34f && p[2] > -0.2f && p[2] < 0.16f && gl > 0.3f &&
-							 ( xr_hand.axis[0][0] * hx + xr_hand.axis[0][1] * hy2 ) / gl > 0.65f ) ? qtrue : qfalse;
+			xr_gunRaised = ( along > 0.0f && along < 0.6f && lateral < 0.3f &&
+							 xr_hand.axis[0][0] * gx + xr_hand.axis[0][1] * gy + xr_hand.axis[0][2] * gz > 0.7f ) ? qtrue : qfalse;
 		}
 
 		if( risingR && zone >= 0 && pad.trigger[1] < 0.3f )

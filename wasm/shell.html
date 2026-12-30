@@ -202,8 +202,8 @@
       #touchEdit .teGuide { position: absolute; display: none; pointer-events: none; background: #ffc84f; }
       #touchEdit .teSeg { position: absolute; display: none; pointer-events: none; background: #ffc84f; }
       #touchEdit .teSeg::before, #touchEdit .teSeg::after { content: ''; position: absolute; background: #ffc84f; }
-      #touchEdit .teSeg.h { height: 2px; }  #touchEdit .teSeg.h::before, #touchEdit .teSeg.h::after { top: -6px; width: 2px; height: 14px; }  #touchEdit .teSeg.h::before { left: 0; }  #touchEdit .teSeg.h::after { right: 0; }
-      #touchEdit .teSeg.v { width: 2px; }  #touchEdit .teSeg.v::before, #touchEdit .teSeg.v::after { left: -6px; height: 2px; width: 14px; }  #touchEdit .teSeg.v::before { top: 0; }  #touchEdit .teSeg.v::after { bottom: 0; }
+      #touchEdit .teSeg.h { height: 2px; }  #touchEdit .teSeg.h::before, #touchEdit .teSeg.h::after { top: -10px; width: 2px; height: 22px; }  #touchEdit .teSeg.h::before { left: 0; }  #touchEdit .teSeg.h::after { right: 0; }
+      #touchEdit .teSeg.v { width: 2px; }  #touchEdit .teSeg.v::before, #touchEdit .teSeg.v::after { left: -10px; height: 2px; width: 22px; }  #touchEdit .teSeg.v::before { top: 0; }  #touchEdit .teSeg.v::after { bottom: 0; }
       #touchEdit .teBar { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); width: 340px; max-width: 70vw; box-sizing: border-box; padding: 4px 8px;
         display: flex; align-items: center; gap: 8px; border-radius: 6px; background: rgba(0,0,0,0.9); border: 2px solid rgba(255,255,255,0.35); color: #fff; font: 600 14px sans-serif; }
       #touchEdit .teBar .teLabel { flex: 1; text-align: center; white-space: nowrap; font-size: 13px; color: rgba(255,255,255,0.55); }
@@ -2897,8 +2897,9 @@
         gx.style.display = guide[0] >= 0 ? 'block' : 'none'; gx.style.left = (guide[0] - 1) + 'px';
         gy.style.display = guide[1] >= 0 ? 'block' : 'none'; gy.style.top = (guide[1] - 1) + 'px';
         var segs = [];
-        if (sp[0]) { segs.push({ h: true, x0: P[0][sp[0].k], x1: c[0], y0: c[1], y1: c[1] }); segs.push({ h: true, x0: P[0][sp[0].a], x1: P[0][sp[0].b], y0: P[1][sp[0].a], y1: P[1][sp[0].b] }); }
-        if (sp[1]) { segs.push({ h: false, x0: c[0], x1: c[0], y0: P[1][sp[1].k], y1: c[1] }); segs.push({ h: false, x0: P[0][sp[1].a], x1: P[0][sp[1].b], y0: P[1][sp[1].a], y1: P[1][sp[1].b] }); }
+        // each gap, centre to centre: a tick through the middle of both buttons and a line between the two middles
+        if (sp[0]) { segs.push({ h: true, x0: P[0][sp[0].k], x1: c[0], y0: c[1], y1: c[1] }); segs.push({ h: true, x0: P[0][sp[0].a], x1: P[0][sp[0].b], y0: P[1][sp[0].a], y1: P[1][sp[0].a] }); }
+        if (sp[1]) { segs.push({ h: false, x0: c[0], x1: c[0], y0: P[1][sp[1].k], y1: c[1] }); segs.push({ h: false, x0: P[0][sp[1].a], x1: P[0][sp[1].a], y0: P[1][sp[1].a], y1: P[1][sp[1].b] }); }
         for (var q = 0; q < 4; q++) {
           var el = document.getElementById('teS' + q), sg = segs[q];
           if (!sg) { el.style.display = 'none'; continue; }

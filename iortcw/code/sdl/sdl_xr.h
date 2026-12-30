@@ -30,6 +30,8 @@ extern int xr_twoHanded;		// set by the client each frame: the weapon in hand ta
 extern float xr_muzzleDist;		// set by the client each frame: how far the muzzle is in front of the right hand (game units)
 extern qboolean xr_gripped;		// the left hand is holding the weapon's fore end
 extern int xr_reloadable;		// set by the client each frame: the weapon in hand takes a magazine
+extern int xr_loadHold;			// set by the client each frame: how long (ms) a magazine has to be held in the weapon to load it, 0 = just push it in
+extern float xr_loadProgress;	// 0 = not loading, else how far (0..1) the held magazine has loaded
 extern int xr_currentBank;		// set by the client each frame: the weapon bank (1..6) of the weapon in hand, 0 = none
 #define XR_EVT_RELOAD  2		// a magazine from the pouch was brought to the weapon
 #define XR_EVT_DROP    4		// the weapon was thrown down on purpose

@@ -1701,6 +1701,12 @@ static void CL_XRUpdateHolding( void ) {
 	xr_twoHanded = two;
 	xr_muzzleDist = xr_muzzleHand[0];
 
+	// a weapon that takes time to load (the Venom's belt): the magazine has to be held in place
+	xr_loadHold = 0;
+	if ( cl.snap.valid && ( cl.snap.ps.weapon == 8 || cl.snap.ps.weapon == 21 ) ) {
+		xr_loadHold = Cvar_Get( "vr_venomHold", "2000", CVAR_ARCHIVE )->integer;
+	}
+
 	// which holster the weapon in hand belongs to (the weapon banks of bg_misc.c)
 	xr_currentBank = 0;
 	if ( cl.snap.valid ) {
@@ -1921,8 +1927,8 @@ static void CL_XRPublishOverlay( void ) {
 		VectorCopy( cl.snap.ps.origin, eye );
 		eye[2] += cl.snap.ps.viewheight;
 	}
-	Com_sprintf( buf, sizeof( buf ), "%.0f %.1f %.1f %.1f %d %.1f %.1f %.1f %.2f %.2f %.2f", yaw,
-				 eye[0] + l[0], eye[1] + l[1], eye[2] + l[2], state, eye[0] + r[0], eye[1] + r[1], eye[2] + r[2], gf[0], gf[1], gf[2] );
+	Com_sprintf( buf, sizeof( buf ), "%.0f %.1f %.1f %.1f %d %.1f %.1f %.1f %.2f %.2f %.2f %.2f", yaw,
+				 eye[0] + l[0], eye[1] + l[1], eye[2] + l[2], state, eye[0] + r[0], eye[1] + r[1], eye[2] + r[2], gf[0], gf[1], gf[2], xr_loadProgress );
 	Cvar_Get( "vr_overlay", "", CVAR_TEMP );
 	Cvar_Set( "vr_overlay", buf );
 

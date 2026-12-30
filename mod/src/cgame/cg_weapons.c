@@ -1957,19 +1957,96 @@ static void CG_VRBox( const vec3_t c, const vec3_t f, const vec3_t l, const vec3
 ==============
 CG_VRMagazine
 
-A magazine: a dark steel box about as big as a pistol magazine, standing upright, with the brass of the top round.  "yaw" is
-the way the weapon faces.
+The magazine for a weapon, in the game's own style, standing upright and facing the way the weapon points ("yaw"):
+a short steel box for the pistols, a long stick for the submachine guns, a flat clip of brass for the Mauser and Garand, a box
+for the FG42 and BAR, and an olive ammunition box with a brass belt for the Venom.
 ==============
 */
-static void CG_VRMagazine( const vec3_t centre, float yaw, float size ) {
-	static const byte steel[4] = { 70, 74, 80, 255 }, brass[4] = { 205, 165, 70, 255 };
-	vec3_t f, l, u = { 0, 0, 1 }, top;
+static void CG_VRMagazine( const vec3_t centre, float yaw, int weapon ) {
+	static const byte steel[4] = { 62, 66, 72, 255 }, dark[4] = { 46, 48, 52, 255 }, brass[4] = { 205, 165, 70, 255 },
+					  olive[4] = { 68, 78, 50, 255 };
+	vec3_t f, l, u = { 0, 0, 1 }, at;
 
 	VectorSet( f, cos( DEG2RAD( yaw ) ), sin( DEG2RAD( yaw ) ), 0 );
 	VectorSet( l, -f[1], f[0], 0 );
-	CG_VRBox( centre, f, l, u, 1.5f * size, 0.6f * size, 2.8f * size, steel );
-	VectorMA( centre, 3.2f * size, u, top );
-	CG_VRBox( top, f, l, u, 1.2f * size, 0.45f * size, 0.5f * size, brass );
+
+	switch ( weapon ) {
+	case 8: case 21:				// Venom: an ammunition box with the belt hanging off one side
+		CG_VRBox( centre, f, l, u, 2.0f, 1.3f, 1.2f, olive );
+		VectorMA( centre, 1.5f, l, at );
+		VectorMA( at, -0.8f, u, at );
+		CG_VRBox( at, f, l, u, 1.5f, 0.35f, 1.8f, brass );
+		break;
+	case 4: case 19:				// Mauser, sniper rifle: a strip of five rounds in a clip
+		CG_VRBox( centre, f, l, u, 0.35f, 1.5f, 0.9f, steel );
+		VectorMA( centre, 1.0f, u, at );
+		CG_VRBox( at, f, l, u, 0.3f, 1.4f, 1.0f, brass );
+		break;
+	case 15: case 20:				// Garand, snooperscope: the en-bloc clip
+		CG_VRBox( centre, f, l, u, 0.45f, 1.2f, 1.3f, steel );
+		VectorMA( centre, 1.5f, u, at );
+		CG_VRBox( at, f, l, u, 0.35f, 1.0f, 0.9f, brass );
+		break;
+	case 5: case 16: case 23: case 24:		// FG42, BAR: the box magazine
+		CG_VRBox( centre, f, l, u, 1.3f, 0.55f, 3.0f, dark );
+		VectorMA( centre, 3.3f, u, at );
+		CG_VRBox( at, f, l, u, 1.0f, 0.4f, 0.5f, brass );
+		break;
+	case 3: case 14: case 25:		// MP40, Thompson, Sten: the long stick
+		CG_VRBox( centre, f, l, u, 1.1f, 0.45f, 3.7f, steel );
+		VectorMA( centre, 4.0f, u, at );
+		CG_VRBox( at, f, l, u, 0.9f, 0.35f, 0.5f, brass );
+		break;
+	default:						// the pistols: a short box
+		CG_VRBox( centre, f, l, u, 0.95f, 0.45f, 1.7f, steel );
+		VectorMA( centre, 2.0f, u, at );
+		CG_VRBox( at, f, l, u, 0.75f, 0.35f, 0.4f, brass );
+		break;
+	}
+}
+
+/*
+==============
+CG_VRSpinner
+
+A ring of dots around "centre", facing the viewer, that fill clockwise as "progress" goes from 0 to 1: a weapon that takes time to
+load shows how long is left to keep the magazine in place.
+==============
+*/
+static void CG_VRSpinner( const vec3_t centre, float progress ) {
+	vec3_t dir, right, upv, world = { 0, 0, 1 };
+	refEntity_t re;
+	int i, lit = (int)( progress * 12.0f + 0.001f );
+
+	VectorSubtract( centre, cg.refdef.vieworg, dir );
+	if ( VectorNormalize( dir ) < 1.0f ) {
+		return;
+	}
+	CrossProduct( dir, world, right );
+	if ( VectorNormalize( right ) < 0.01f ) {
+		VectorSet( right, 1, 0, 0 );
+	}
+	CrossProduct( right, dir, upv );
+	for ( i = 0; i < 12; i++ ) {
+		float a = DEG2RAD( 90.0f - i * 30.0f );
+		vec3_t at;
+
+		VectorMA( centre, 4.5f * cos( a ), right, at );
+		VectorMA( at, 4.5f * sin( a ), upv, at );
+		memset( &re, 0, sizeof( re ) );
+		re.reType = RT_SPRITE;
+		re.customShader = cgs.media.sparkFlareShader;
+		VectorCopy( at, re.origin );
+		re.radius = i < lit ? 1.5f : 0.8f;
+		if ( i < lit ) {
+			re.shaderRGBA[1] = 255;
+			re.shaderRGBA[3] = 255;
+		} else {
+			re.shaderRGBA[0] = re.shaderRGBA[1] = re.shaderRGBA[2] = 200;
+			re.shaderRGBA[3] = 110;
+		}
+		trap_R_AddRefEntityToScene( &re );
+	}
 }
 
 /*
@@ -1983,7 +2060,7 @@ there is reserve ammo.  When the weapon wants a magazine, a ghost one floats bel
 left hand, a glow marks the spot on the weapon to push it into.
 ==============
 */
-#define VR_HDR 11
+#define VR_HDR 12
 
 void CG_VRAddOverlay( void ) {
 	static const struct { float pitch, yaw, length; } pose[7] = {
@@ -2072,7 +2149,7 @@ void CG_VRAddOverlay( void ) {
 	if ( state == 3 ) {
 		vec3_t well;
 
-		CG_VRMagazine( left, atan2( gunFwd[1], gunFwd[0] ) * 180.0f / M_PI, 1.0f );
+		CG_VRMagazine( left, atan2( gunFwd[1], gunFwd[0] ) * 180.0f / M_PI, weap );
 
 		// the spot on the weapon: just in front of the right hand, pulsing
 		VectorMA( right, 3.0f, gunFwd, well );
@@ -2085,13 +2162,18 @@ void CG_VRAddOverlay( void ) {
 		re.shaderRGBA[1] = 255;
 		re.shaderRGBA[3] = 255;
 		trap_R_AddRefEntityToScene( &re );
+
+		// a weapon that takes time to load: how long is left
+		if ( v[11] > 0.0f ) {
+			CG_VRSpinner( well, v[11] );
+		}
 	} else if ( pulseOn && state != 2 ) {
 		// a ghost magazine where the left hand takes it: below the weapon
 		vec3_t spot;
 
 		VectorCopy( right, spot );
 		spot[2] -= 0.35f * 37.0f;
-		CG_VRMagazine( spot, atan2( gunFwd[1], gunFwd[0] ) * 180.0f / M_PI, 1.0f );
+		CG_VRMagazine( spot, atan2( gunFwd[1], gunFwd[0] ) * 180.0f / M_PI, weap );
 		memset( &re, 0, sizeof( re ) );
 		re.reType = RT_SPRITE;
 		re.customShader = cgs.media.sparkFlareShader;
@@ -2130,7 +2212,7 @@ void CG_VRAddOverlay( void ) {
 				vec3_t at;
 
 				VectorSet( at, o[0] - fy * side, o[1] + fx * side, o[2] );
-				CG_VRMagazine( at, v[0], 1.0f );
+				CG_VRMagazine( at, v[0], weap );
 			}
 			continue;
 		}

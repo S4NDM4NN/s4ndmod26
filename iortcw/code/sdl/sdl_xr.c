@@ -126,6 +126,8 @@ xrEyeView_t xr_offhand;			// the left controller
 int xr_twoHanded;
 int xr_reloadable;
 int xr_currentBank;
+int xr_loadHold;
+float xr_loadProgress;
 float xr_muzzleDist = 18.0f;
 qboolean xr_gripped;
 vec3_t xr_barrel = { 1, 0, 0 };	// the barrel's direction in the controller's frame: the game takes it from the weapon model's flash tag
@@ -1300,6 +1302,7 @@ static const struct { float fwd, left, up, r; int bank; const char *name; } hols
 #define NUM_HOLSTERS ( (int)( sizeof( holster ) / sizeof( holster[0] ) ) )
 
 static qboolean magHeld;		// the left hand is carrying a magazine to the weapon
+static int loadStart, lastPulse;	// when the held magazine went into the weapon (ms), when the last buzz was felt
 
 static void updatePouches( void )
 {
@@ -1365,6 +1368,8 @@ static void updatePouches( void )
 	if( xr_gripped )
 	{
 		magHeld = qfalse;
+		loadStart = 0;
+		xr_loadProgress = 0;
 		return;
 	}
 	if( magHeld )
@@ -1374,6 +1379,7 @@ static void updatePouches( void )
 		if( sqL < 0.35f || !xr_reloadable )
 		{
 			magHeld = qfalse;				// dropped it
+			xr_loadProgress = 0;
 			XR_Haptic( 0, 0.2f, 0.04f );
 			return;
 		}
@@ -1393,10 +1399,38 @@ static void updatePouches( void )
 		// pushed into the weapon: the hand is on it, just behind the right hand to a hand's length in front
 		if( t > -0.08f && t < 0.24f && dist < 0.10f )
 		{
+			int now = Sys_Milliseconds();
+
+			if( xr_loadHold > 0 )
+			{
+				// a weapon that takes time to load (the Venom's belt): the magazine has to be kept in place until it is done
+				if( !loadStart )
+				{
+					loadStart = now;
+					lastPulse = now;
+					XR_Haptic( 0, 0.5f, 0.05f );
+				}
+				xr_loadProgress = Com_Clamp( 0.0f, 1.0f, (float)( now - loadStart ) / (float)xr_loadHold );
+				if( now - lastPulse >= 200 )
+				{
+					lastPulse = now;
+					XR_Haptic( 0, 0.15f + 0.25f * xr_loadProgress, 0.03f );
+				}
+				if( xr_loadProgress < 1.0f )
+					return;
+			}
+			loadStart = 0;
+			xr_loadProgress = 0;
 			magHeld = qfalse;
 			xrEvents |= XR_EVT_RELOAD;
 			XR_Haptic( 0, 0.9f, 0.08f );
 			XR_Haptic( 1, 0.9f, 0.08f );
+		}
+		else
+		{
+			// taken out of the weapon part way: it starts again
+			loadStart = 0;
+			xr_loadProgress = 0;
 		}
 		return;
 	}

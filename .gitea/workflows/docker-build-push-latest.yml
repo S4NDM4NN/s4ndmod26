@@ -215,10 +215,11 @@ jobs:
         if: gitea.event_name == 'push' && env.BUILD_GAME == '1'
         # All three secrets are base64 of the file, on ONE line: the runner masks a secret in the log only when it is a
         # single line, and it prints the env of every step (a multi-line secret here was printed in full).
+        # (the secrets are found under either name: with or without the _B64 ending; their values are base64 either way)
         env:
-          PLAY_SERVICE_ACCOUNT_JSON_B64: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON_B64 }}
+          PLAY_SERVICE_ACCOUNT_JSON_B64: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON_B64 || secrets.PLAY_SERVICE_ACCOUNT_JSON }}
           ANDROID_UPLOAD_KEYSTORE_B64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_B64 }}
-          ANDROID_UPLOAD_KEY_ENV_B64: ${{ secrets.ANDROID_UPLOAD_KEY_ENV_B64 }}
+          ANDROID_UPLOAD_KEY_ENV_B64: ${{ secrets.ANDROID_UPLOAD_KEY_ENV_B64 || secrets.ANDROID_UPLOAD_KEY_ENV }}
         run: |
           set -eu
           if [ -z "$PLAY_SERVICE_ACCOUNT_JSON_B64" ] || [ -z "$ANDROID_UPLOAD_KEYSTORE_B64" ] || [ -z "$ANDROID_UPLOAD_KEY_ENV_B64" ]; then

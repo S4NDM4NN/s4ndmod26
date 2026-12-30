@@ -1167,7 +1167,8 @@ float XR_Squeeze( int hand )
 
 qboolean XR_FireBlocked( void )
 {
-	return ( xr_twoHanded && !xr_gripped && Cvar_Get( "vr_twohand", "2", CVAR_ARCHIVE )->integer >= 2 ) ? qtrue : qfalse;
+	// (with the binoculars up in the left hand the weapon hand's trigger is the fire mission, held two-handed weapon or not)
+	return ( xr_twoHanded && !xr_gripped && !binocRaised && Cvar_Get( "vr_twohand", "2", CVAR_ARCHIVE )->integer >= 2 ) ? qtrue : qfalse;
 }
 
 // once per frame, after the controllers are read: grab / let go, and turn the right pose onto the grip line

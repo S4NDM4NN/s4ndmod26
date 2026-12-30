@@ -787,6 +787,10 @@ Opened by the panel's Edit layout button.  The three button groups get an outlin
 the bar at the top to size it.  Reset puts every group back, Done returns to the panel.  The result is cl_touchLayout.
 */
 static int editSel = -1, editBtn = -1, editFinger = -1;       // the selected group / button (one of them, or neither), the dragging finger
+static int editSnapFinger = -1;                               // a second finger down while a button is dragged: no snapping until it lifts
+static float snapGuide[2];                                    // the lines the dragged button snapped to (x, y; < 0: none)
+static float snapSeg[4][4];                                   // equal-gap markers: x0 y0 x1 y1
+static int snapSegs;
 static int editDragBtn = -1;                                  // a button is being dragged
 static float editLx, editLy;
 static float frzBox[GR_COUNT][4];                             // while a button is dragged: the groups' outlines without it
@@ -852,7 +856,7 @@ static void TouchFreezeBoxes( int skip ) {
 // the group whose (frozen) outline holds this point, the smallest one if several do; -1 for none
 static int TouchFrozenGroupAt( float x, float y ) {
 	int g, best = -1;
-	float bestArea = 1e18f, pad = 8.0f * lyDp;
+	float bestArea = 1e18f, pad = 28.0f * lyDp;      // (a thumb's width past the outline still counts: joining stretches it)
 
 	for ( g = 0; g < GR_COUNT; g++ ) {
 		float area;
@@ -869,6 +873,132 @@ static int TouchFrozenGroupAt( float x, float y ) {
 	return best;
 }
 
+/*
+Snapping of a dragged button (centre px, py): to the centre line of any other button (and of the stick's resting circle and the screen),
+or to the spot that makes its gap to a neighbour the same as the gap between two other buttons in a row or column.  Within a thumb's
+width; the lines and gap markers it locked to are left in snapGuide / snapSeg for the editor to draw.
+*/
+static void TouchSnap( int self, float *px, float *py ) {
+	float ox[TB_COUNT + 1], oy[TB_COUNT + 1], orad[TB_COUNT + 1], T = 9.0f * lyDp, c[2], *P[2], best, snap, other;
+	int n = 0, i, a, b, k, ax, sgn, spk[2], spa[2], spb[2];
+	qboolean got, spacing, aligned, sp[2];
+
+	snapGuide[0] = snapGuide[1] = -1.0f;
+	snapSegs = 0;
+	for ( i = 0; i < TB_COUNT; i++ ) {
+		if ( i == self || i == TB_BINOC || !TouchBtnVisible( i ) ) {
+			continue;
+		}
+		ox[n] = btnX[i]; oy[n] = btnY[i]; orad[n] = btnR[i];
+		n++;
+	}
+	ox[n] = idleBaseX; oy[n] = idleBaseY; orad[n] = lyBase * 0.5f;
+	n++;
+	c[0] = *px; c[1] = *py;
+	P[0] = ox; P[1] = oy;
+	for ( ax = 0; ax < 2; ax++ ) {
+		best = T;
+		snap = c[ax];
+		got = spacing = qfalse;
+		spk[ax] = spa[ax] = spb[ax] = 0;
+		other = c[1 - ax];
+		for ( k = 0; k < n; k++ ) {
+			float d = fabsf( c[ax] - P[ax][k] );
+
+			if ( d < best ) {
+				best = d; snap = P[ax][k]; got = qtrue; spacing = qfalse;
+			}
+		}
+		{
+			float mid = ( ax == 0 ? lyW : lyH ) * 0.5f, d = fabsf( c[ax] - mid );
+
+			if ( d < best ) {
+				best = d; snap = mid; got = qtrue; spacing = qfalse;
+			}
+		}
+		aligned = got;
+		for ( k = 0; k < n && !aligned; k++ ) {               // (a line-up wins; gaps only count when there is none)
+			if ( fabsf( other - P[1 - ax][k] ) > orad[k] * 1.6f ) {
+				continue;                                     // not in this row / column
+			}
+			for ( a = 0; a < n; a++ ) {
+				for ( b = a + 1; b < n; b++ ) {
+					float gap = fabsf( P[ax][a] - P[ax][b] );
+
+					if ( fabsf( other - P[1 - ax][a] ) > orad[a] * 1.6f || fabsf( other - P[1 - ax][b] ) > orad[b] * 1.6f || gap < 4.0f * lyDp ) {
+						continue;                             // the pair is not in this row / column too, or sits on top of each other
+					}
+					for ( sgn = -1; sgn <= 1; sgn += 2 ) {
+						float cand = P[ax][k] + sgn * gap, d = fabsf( c[ax] - cand );
+
+						if ( d < best ) {
+							best = d; snap = cand; got = qtrue; spacing = qtrue; spk[ax] = k; spa[ax] = a; spb[ax] = b;
+						}
+					}
+				}
+			}
+		}
+		sp[ax] = got && spacing;
+		if ( got ) {
+			c[ax] = snap;
+			if ( !spacing ) {
+				snapGuide[ax] = snap;
+			}
+		}
+	}
+	for ( ax = 0; ax < 2; ax++ ) {
+		if ( sp[ax] && snapSegs + 2 <= 4 ) {
+			float *s0 = snapSeg[snapSegs], *s1 = snapSeg[snapSegs + 1];
+
+			snapSegs += 2;
+			if ( ax == 0 ) {                                  // the gap from the neighbour to the button, and the gap it copies
+				s0[0] = ox[spk[0]]; s0[1] = c[1]; s0[2] = c[0]; s0[3] = c[1];
+				s1[0] = ox[spa[0]]; s1[1] = oy[spa[0]]; s1[2] = ox[spb[0]]; s1[3] = oy[spb[0]];
+			} else {
+				s0[0] = c[0]; s0[1] = oy[spk[1]]; s0[2] = c[0]; s0[3] = c[1];
+				s1[0] = ox[spa[1]]; s1[1] = oy[spa[1]]; s1[2] = ox[spb[1]]; s1[3] = oy[spb[1]];
+			}
+		}
+	}
+	*px = c[0];
+	*py = c[1];
+}
+
+// Buttons must not sit on each other: slide a dropped button (radius rs, centre px, py) out from under any it overlaps, to the nearest free spot
+static void TouchClearOverlap( int self, float rs, float *px, float *py ) {
+	int iter, i;
+
+	for ( iter = 0; iter < 24; iter++ ) {
+		qboolean moved = qfalse;
+
+		for ( i = 0; i < TB_COUNT; i++ ) {
+			float dx, dy, d, need;
+
+			if ( i == self || i == TB_BINOC || !TouchBtnVisible( i ) ) {
+				continue;
+			}
+			dx = *px - btnX[i];
+			dy = *py - btnY[i];
+			d = sqrtf( dx * dx + dy * dy );
+			need = rs + btnR[i] + 4.0f * lyDp;
+			if ( d >= need ) {
+				continue;
+			}
+			if ( d < 1.0f ) {
+				dx = 1.0f; dy = 0.0f; d = 1.0f;
+			}
+			*px = btnX[i] + dx / d * need;
+			*py = btnY[i] + dy / d * need;
+			moved = qtrue;
+		}
+		*px = TouchClamp( rs, *px, lyW - rs );
+		*py = TouchClamp( rs, *py, lyH - rs );
+		if ( !moved ) {
+			break;
+		}
+	}
+}
+
 static void TouchEditEvent( int type, int id, float x, float y ) {
 	int g, i;
 	float pad;
@@ -879,6 +1009,9 @@ static void TouchEditEvent( int type, int id, float x, float y ) {
 
 	if ( type == 0 ) {
 		if ( editFinger >= 0 ) {
+			if ( editDragBtn >= 0 && id != editFinger && editSnapFinger < 0 ) {
+				editSnapFinger = id;                                   // a second finger: no snapping while it is down
+			}
 			return;
 		}
 		if ( InRect( x, y, edX, edY, edW, edH ) ) {                    // the bar
@@ -894,6 +1027,7 @@ static void TouchEditEvent( int type, int id, float x, float y ) {
 				Cvar_Set( "cl_touchLayout", GR_DEFAULT );
 				Cvar_Set( "cl_touchButtons", "" );
 				Cvar_Set( "cl_touchGroups", "" );
+				editSel = editBtn = -1;
 			} else if ( InRect( x, y, edDoneX, by, edBtnW, edBtn ) ) {
 				editOpen = qfalse;
 				panelOpen = qtrue;
@@ -931,7 +1065,7 @@ static void TouchEditEvent( int type, int id, float x, float y ) {
 				editFinger = id;
 				editLx = btnX[hit] - x;                         // where the finger holds it
 				editLy = btnY[hit] - y;
-				TouchFreezeBoxes( hit );
+				TouchFreezeBoxes( -1 );                         // the outlines stay as they were when it was picked up (it still counts as in its group)
 				return;
 			}
 		}
@@ -963,13 +1097,26 @@ static void TouchEditEvent( int type, int id, float x, float y ) {
 		return;
 	}
 	if ( id != editFinger ) {
+		if ( type == 2 && id == editSnapFinger ) {
+			editSnapFinger = -1;
+		}
 		return;
 	}
 	if ( type == 1 && editDragBtn >= 0 ) {
 		// the button follows the finger, as a free button; where it lands decides its group (on release)
 		btnG[editDragBtn] = GR_FREE;
-		btnOx[editDragBtn] = ( x + editLx ) / lyW;
-		btnOy[editDragBtn] = ( y + editLy ) / lyH;
+		{
+			float px = x + editLx, py = y + editLy;
+
+			if ( editSnapFinger < 0 ) {
+				TouchSnap( editDragBtn, &px, &py );
+			} else {
+				snapGuide[0] = snapGuide[1] = -1.0f;
+				snapSegs = 0;
+			}
+			btnOx[editDragBtn] = px / lyW;
+			btnOy[editDragBtn] = py / lyH;
+		}
 		TouchButtonsStore();
 		return;
 	}
@@ -985,6 +1132,13 @@ static void TouchEditEvent( int type, int id, float x, float y ) {
 		if ( editDragBtn >= 0 ) {
 			int tg = TouchFrozenGroupAt( btnX[editDragBtn], btnY[editDragBtn] );
 
+			if ( btnG[editDragBtn] == GR_FREE ) {
+				float px = btnX[editDragBtn], py = btnY[editDragBtn];
+
+				TouchClearOverlap( editDragBtn, btnR[editDragBtn] * ( tg >= 0 ? grS[tg] : 1.0f ), &px, &py );
+				btnX[editDragBtn] = px;
+				btnY[editDragBtn] = py;
+			}
 			if ( tg >= 0 && btnG[editDragBtn] == GR_FREE ) {
 				// join that group, where it is now: in the group's own (unscaled) space, as an offset from the button's default spot
 				// (a built-in group) or as a position (a custom one)
@@ -1006,7 +1160,14 @@ static void TouchEditEvent( int type, int id, float x, float y ) {
 
 				btnOx[editDragBtn] = btnX[editDragBtn] / lyW;
 				btnOy[editDragBtn] = btnY[editDragBtn] / lyH;
-				for ( ng = GR_CUSTOM; ng < GR_COUNT && frzHas[ng]; ng++ ) {
+				for ( ng = GR_CUSTOM; ng < GR_COUNT; ng++ ) {          // the first custom slot nobody else is in
+					int m;
+
+					for ( m = 0; m < TB_COUNT && btnG[m] != ng; m++ ) {
+					}
+					if ( m == TB_COUNT ) {
+						break;
+					}
 				}
 				if ( ng < GR_COUNT ) {
 					btnG[editDragBtn] = ng;
@@ -1021,6 +1182,9 @@ static void TouchEditEvent( int type, int id, float x, float y ) {
 		}
 		editFinger = -1;
 		editDragBtn = -1;
+		editSnapFinger = -1;
+		snapGuide[0] = snapGuide[1] = -1.0f;
+		snapSegs = 0;
 	}
 }
 
@@ -1065,6 +1229,25 @@ static void TouchEditDraw( void ) {
 			}
 		}
 	}
+	if ( editDragBtn >= 0 ) {
+		float t = 2.0f * d;
+		int sgi;
+
+		if ( snapGuide[0] >= 0.0f ) {
+			TouchRect( snapGuide[0] - t * 0.5f, 0.0f, t, lyH, gold );
+		}
+		if ( snapGuide[1] >= 0.0f ) {
+			TouchRect( 0.0f, snapGuide[1] - t * 0.5f, lyW, t, gold );
+		}
+		for ( sgi = 0; sgi < snapSegs; sgi++ ) {                       // equal-gap markers: a bar with a tick at each end
+			float *sg = snapSeg[sgi], x0 = sg[0] < sg[2] ? sg[0] : sg[2], x1 = sg[0] < sg[2] ? sg[2] : sg[0];
+			float y0 = sg[1] < sg[3] ? sg[1] : sg[3], y1 = sg[1] < sg[3] ? sg[3] : sg[1];
+
+			TouchRect( x0 - t * 0.5f, y0 - t * 0.5f, ( x1 - x0 ) + t, ( y1 - y0 ) + t, gold );
+			TouchRect( sg[0] - t * 0.5f - ( sg[0] == sg[2] ? 6.0f * d : 0.0f ), sg[1] - 6.0f * d * ( sg[1] == sg[3] ? 1.0f : 0.0f ) - t * 0.5f, t + ( sg[0] == sg[2] ? 12.0f * d : 0.0f ), t + ( sg[1] == sg[3] ? 12.0f * d : 0.0f ), gold );
+			TouchRect( sg[2] - t * 0.5f - ( sg[0] == sg[2] ? 6.0f * d : 0.0f ), sg[3] - 6.0f * d * ( sg[1] == sg[3] ? 1.0f : 0.0f ) - t * 0.5f, t + ( sg[0] == sg[2] ? 12.0f * d : 0.0f ), t + ( sg[1] == sg[3] ? 12.0f * d : 0.0f ), gold );
+		}
+	}
 	if ( editBtn >= 0 && TouchBtnVisible( editBtn ) ) {
 		static const vec4_t tint = { 1, 0.78f, 0.31f, 0.35f };
 
@@ -1094,7 +1277,7 @@ static void TouchEditDraw( void ) {
 
 	// a hint at the bottom
 	{
-		const char *hint = "Drag a button or a group. Tap one, then - or + to resize it.";
+		const char *hint = "Drag a button or a group. Tap one, then - or + to resize it. A second finger turns snapping off.";
 		float hw = strlen( hint ) * 5.0f * d;
 
 		TouchRect( ( lyW - hw ) * 0.5f - 8.0f * d, lyH - 30.0f * d, hw + 16.0f * d, 22.0f * d, veil );

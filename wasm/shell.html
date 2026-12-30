@@ -199,6 +199,11 @@
       #touchEdit.show { display: block; }
       #touchEdit .teBox { pointer-events: none; position: absolute; box-sizing: border-box; border: 2px solid rgba(255,255,255,0.5); border-radius: 8px; touch-action: none; }
       #touchEdit .teBox.sel { border: 3px solid #ffc84f; }
+      #touchEdit .teGuide { position: absolute; display: none; pointer-events: none; background: #ffc84f; }
+      #touchEdit .teSeg { position: absolute; display: none; pointer-events: none; background: #ffc84f; }
+      #touchEdit .teSeg::before, #touchEdit .teSeg::after { content: ''; position: absolute; background: #ffc84f; }
+      #touchEdit .teSeg.h { height: 2px; }  #touchEdit .teSeg.h::before, #touchEdit .teSeg.h::after { top: -6px; width: 2px; height: 14px; }  #touchEdit .teSeg.h::before { left: 0; }  #touchEdit .teSeg.h::after { right: 0; }
+      #touchEdit .teSeg.v { width: 2px; }  #touchEdit .teSeg.v::before, #touchEdit .teSeg.v::after { left: -6px; height: 2px; width: 14px; }  #touchEdit .teSeg.v::before { top: 0; }  #touchEdit .teSeg.v::after { bottom: 0; }
       #touchEdit .teBar { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); width: 340px; max-width: 70vw; box-sizing: border-box; padding: 4px 8px;
         display: flex; align-items: center; gap: 8px; border-radius: 6px; background: rgba(0,0,0,0.9); border: 2px solid rgba(255,255,255,0.35); color: #fff; font: 600 14px sans-serif; }
       #touchEdit .teBar .teLabel { flex: 1; text-align: center; white-space: nowrap; font-size: 13px; color: rgba(255,255,255,0.55); }
@@ -544,9 +549,11 @@
     </div></div>
     <div id="touchEdit">
       <div class="teBox" data-g="0"></div><div class="teBox" data-g="1"></div><div class="teBox" data-g="2"></div><div class="teBox" data-g="3"></div><div class="teBox" data-g="4"></div><div class="teBox" data-g="5"></div>
+      <div class="teGuide" id="teGx" style="top:0;bottom:0;width:2px"></div><div class="teGuide" id="teGy" style="left:0;right:0;height:2px"></div>
+      <div class="teSeg" id="teS0"></div><div class="teSeg" id="teS1"></div><div class="teSeg" id="teS2"></div><div class="teSeg" id="teS3"></div>
       <div class="teBar"><button class="teStep" id="teMinus" type="button">&minus;</button><span class="teLabel" id="teLabel">Tap a group</span><button class="teStep" id="tePlus" type="button">+</button>
         <button id="teReset" type="button">Reset</button><button id="teDone" type="button">Done</button></div>
-      <div class="teHint">Drag a button or a group. Tap one, then &minus; or + to resize it.</div>
+      <div class="teHint">Drag a button or a group. Tap one, then &minus; or + to resize it. A second finger turns snapping off.</div>
     </div>
     <button id="settingsGear" title="Settings (F10)">&#9881;</button>
     <button id="fullscreenBtn" type="button" title="Toggle fullscreen"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle"><path d="M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4"/></svg></button>
@@ -2849,6 +2856,58 @@
       }
       // one handler for the whole editor: a button under the finger is dragged on its own (and joins the group whose outline it is
       // dropped in, else stays free); otherwise a group's outline is dragged; empty space deselects
+      // Snapping of a dragged button (centre cx, cy): to the centre line of any other button (and the stick's resting circle, and the screen),
+      // or to the spot that makes its gap to a neighbour the same as the gap between two other buttons in a row or column.  Within ~9px.
+      var snapOff = {};
+      function snapHide() {
+        document.getElementById('teGx').style.display = document.getElementById('teGy').style.display = 'none';
+        for (var q = 0; q < 4; q++) document.getElementById('teS' + q).style.display = 'none';
+      }
+      function snapPoint(self, cx, cy) {
+        var P = [[], []], R = [], T = 9;
+        BEL.forEach(function (el, i) {
+          if (i === self || i === BN) return;
+          var r = el.getBoundingClientRect();
+          if (!r.width) return;
+          P[0].push((r.left + r.right) / 2); P[1].push((r.top + r.bottom) / 2); R.push(r.width / 2);
+        });
+        var sb = document.getElementById('tcMoveBase').getBoundingClientRect();
+        if (sb.width) { P[0].push((sb.left + sb.right) / 2); P[1].push((sb.top + sb.bottom) / 2); R.push(sb.width / 2); }
+        var n = R.length, c = [cx, cy], guide = [-1, -1], sp = [null, null], mid = [window.innerWidth / 2, window.innerHeight / 2];
+        for (var ax = 0; ax < 2; ax++) {
+          var best = T, snap = c[ax], got = false, spacing = null, other = c[1 - ax], k, a, b;
+          for (k = 0; k < n; k++) { var d = Math.abs(c[ax] - P[ax][k]); if (d < best) { best = d; snap = P[ax][k]; got = true; spacing = null; } }
+          if (Math.abs(c[ax] - mid[ax]) < best) { best = Math.abs(c[ax] - mid[ax]); snap = mid[ax]; got = true; spacing = null; }
+          var aligned = got;
+          for (k = 0; k < n && !aligned; k++) {                                          // (a line-up wins; gaps only count when there is none)
+            if (Math.abs(other - P[1 - ax][k]) > R[k] * 1.6) continue;                    // not in this row / column
+            for (a = 0; a < n; a++) for (b = a + 1; b < n; b++) {
+              var gap = Math.abs(P[ax][a] - P[ax][b]);
+              if (Math.abs(other - P[1 - ax][a]) > R[a] * 1.6 || Math.abs(other - P[1 - ax][b]) > R[b] * 1.6 || gap < 4) continue;   // the pair is not in this row / column too, or on top of each other
+              [-1, 1].forEach(function (sgn) {
+                var cand = P[ax][k] + sgn * gap, dd = Math.abs(c[ax] - cand);
+                if (dd < best) { best = dd; snap = cand; got = true; spacing = { k: k, a: a, b: b }; }
+              });
+            }
+          }
+          if (got) { c[ax] = snap; if (spacing) sp[ax] = spacing; else guide[ax] = snap; }
+        }
+        // show what it locked to
+        var gx = document.getElementById('teGx'), gy = document.getElementById('teGy');
+        gx.style.display = guide[0] >= 0 ? 'block' : 'none'; gx.style.left = (guide[0] - 1) + 'px';
+        gy.style.display = guide[1] >= 0 ? 'block' : 'none'; gy.style.top = (guide[1] - 1) + 'px';
+        var segs = [];
+        if (sp[0]) { segs.push({ h: true, x0: P[0][sp[0].k], x1: c[0], y0: c[1], y1: c[1] }); segs.push({ h: true, x0: P[0][sp[0].a], x1: P[0][sp[0].b], y0: P[1][sp[0].a], y1: P[1][sp[0].b] }); }
+        if (sp[1]) { segs.push({ h: false, x0: c[0], x1: c[0], y0: P[1][sp[1].k], y1: c[1] }); segs.push({ h: false, x0: P[0][sp[1].a], x1: P[0][sp[1].b], y0: P[1][sp[1].a], y1: P[1][sp[1].b] }); }
+        for (var q = 0; q < 4; q++) {
+          var el = document.getElementById('teS' + q), sg = segs[q];
+          if (!sg) { el.style.display = 'none'; continue; }
+          el.style.display = 'block'; el.className = 'teSeg ' + (sg.h ? 'h' : 'v');
+          el.style.left = Math.min(sg.x0, sg.x1) + 'px'; el.style.top = Math.min(sg.y0, sg.y1) + 'px';
+          el.style.width = sg.h ? Math.abs(sg.x1 - sg.x0) + 'px' : ''; el.style.height = sg.h ? '' : Math.abs(sg.y1 - sg.y0) + 'px';
+        }
+        return c;
+      }
       function btnAt(x, y) {
         var best = -1, bd = 1e18;
         BEL.forEach(function (el, i) {
@@ -2860,7 +2919,7 @@
         return best;
       }
       function boxAt(boxes, x, y) {
-        var best = -1, ba = 1e18, pad = 8;
+        var best = -1, ba = 1e18, pad = 28;                          // (a thumb's width past the outline still counts: joining stretches it)
         boxes.forEach(function (b, g) {
           if (!b || x < b.x0 - pad || x > b.x1 + pad || y < b.y0 - pad || y > b.y1 + pad) return;
           var a = (b.x1 - b.x0) * (b.y1 - b.y0);
@@ -2869,14 +2928,15 @@
         return best;
       }
       te.addEventListener('pointerdown', function (e) {
-        if (e.target.closest('.teBar') || drag) return;
+        if (drag) { if (drag.kind === 'btn' && e.pointerId !== drag.id) snapOff[e.pointerId] = 1; return; }   // a second finger: no snapping while it is down
+        if (e.target.closest('.teBar')) return;
         e.preventDefault();
         var bi = btnAt(e.clientX, e.clientY);
         if (bi >= 0) {
           var r = BEL[bi].getBoundingClientRect();
           sel = -1; selB = bi;
           drag = { id: e.pointerId, kind: 'btn', i: bi, ox: (r.left + r.right) / 2 - e.clientX, oy: (r.top + r.bottom) / 2 - e.clientY,
-                   boxes: [0, 1, 2, 3, 4, 5].map(function (g) { return groupBox(g, BEL[bi]); }) };
+                   boxes: [0, 1, 2, 3, 4, 5].map(function (g) { return groupBox(g); }) };   // (the outlines stay as picked up: it still counts as in its group)
         } else {
           var boxes = [0, 1, 2, 3, 4, 5].map(function (g) { return groupBox(g); }), g;
           // the selected group wins where outlines overlap, else the smallest
@@ -2896,18 +2956,47 @@
           layoutApply(); layoutStore(); editRefresh();
         } else {
           var b = B[drag.i];
-          b.g = FREE; b.x = (e.clientX + drag.ox) / window.innerWidth; b.y = (e.clientY + drag.oy) / window.innerHeight;
+          var pc = [e.clientX + drag.ox, e.clientY + drag.oy];
+          if (Object.keys(snapOff).length) snapHide(); else pc = snapPoint(drag.i, pc[0], pc[1]);
+          b.g = FREE; b.x = pc[0] / window.innerWidth; b.y = pc[1] / window.innerHeight;
           bindBinoc();
           buttonsApply();
           dropG = boxAt(drag.boxes, e.clientX + drag.ox, e.clientY + drag.oy);
           editRefresh(drag.boxes);
         }
       });
+      // Buttons must not sit on each other: slide a dropped button (radius rs, centre px, py) out from under any it overlaps, to the nearest free spot
+      function clearOverlap(self, rs, p) {
+        var others = [];
+        BEL.forEach(function (el, i) {
+          if (i === self || i === BN) return;
+          var r = el.getBoundingClientRect();
+          if (r.width) others.push({ x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2, r: r.width / 2 });
+        });
+        for (var iter = 0; iter < 24; iter++) {
+          var moved = false;
+          others.forEach(function (o) {
+            var dx = p[0] - o.x, dy = p[1] - o.y, d = Math.sqrt(dx * dx + dy * dy), need = rs + o.r + 4;
+            if (d >= need) return;
+            if (d < 1) { dx = 1; dy = 0; d = 1; }
+            p[0] = o.x + dx / d * need; p[1] = o.y + dy / d * need; moved = true;
+          });
+          p[0] = clampN(rs, p[0], window.innerWidth - rs); p[1] = clampN(rs, p[1], window.innerHeight - rs);
+          if (!moved) break;
+        }
+      }
       function dragEnd(e) {
+        if (drag && e.pointerId !== drag.id) { delete snapOff[e.pointerId]; return; }
         if (!drag || e.pointerId !== drag.id) return;
+        snapHide(); snapOff = {};
         if (drag.kind === 'btn') {
           var b = B[drag.i], cx = b.x * window.innerWidth, cy = b.y * window.innerHeight, tg = boxAt(drag.boxes, cx, cy);
           var W = window.innerWidth, H = window.innerHeight, ts = parseFloat(getComputedStyle(root).getPropertyValue('--tcScale')) || 1;
+          if (b.g === FREE) {
+            var rf = BEL[drag.i].getBoundingClientRect().width / 2, pp = [cx, cy];
+            clearOverlap(drag.i, rf * (tg >= 0 ? L[tg].s : 1), pp);
+            cx = pp[0]; cy = pp[1]; b.x = cx / W; b.y = cy / H;
+          }
           if (tg >= 0 && b.g === FREE) {
             if (tg >= 3) {
               // a player-made group: the button's place in the group's own (unscaled) space
@@ -2922,7 +3011,7 @@
             bindBinoc();
           } else if (b.g === FREE) {
             // dropped in empty space: it starts a group of its own, if a slot is free (else it just stays where it is)
-            for (var ng = 3; ng < NG && drag.boxes[ng]; ng++) { /* the first slot with no buttons */ }
+            for (var ng = 3; ng < NG && B.some(function (o) { return o.g === ng; }); ng++) { /* the first custom slot nobody is in */ }
             if (ng < NG) { b.g = ng; CA[ng].ax = b.x; CA[ng].ay = b.y; L[ng].dx = L[ng].dy = 0; L[ng].s = 1; bindBinoc(); }
           }
           layoutApply(); layoutStore(); buttonsStore();

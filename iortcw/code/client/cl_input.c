@@ -1898,15 +1898,16 @@ weapon isn't in play.
 */
 static void CL_XRPublishOverlay( void ) {
 	static qboolean wasSet;
-	char buf[512];
+	char buf[640];
 	float hol[XR_NUM_HOLSTERS][5], yaw;
-	vec3_t eye, l, r;
+	vec3_t eye, l, r, gf;
 	int state, i;
 
 	if ( !XR_Active() || !cl.snap.valid || CL_XRFlat() || !Cvar_Get( "vr_overlay_show", "1", CVAR_ARCHIVE )->integer ||
-		 !XR_GetOverlay( &yaw, l, r, &state, hol ) ) {
+		 !XR_GetOverlay( &yaw, l, r, gf, &state, hol ) ) {
 		if ( wasSet ) {
 			Cvar_Set( "vr_overlay", "" );
+			Cvar_Set( "vr_holsters", "" );
 			wasSet = qfalse;
 		}
 		return;
@@ -1916,14 +1917,19 @@ static void CL_XRPublishOverlay( void ) {
 		VectorCopy( cl.snap.ps.origin, eye );
 		eye[2] += cl.snap.ps.viewheight;
 	}
-	Com_sprintf( buf, sizeof( buf ), "%.0f %.1f %.1f %.1f %d %.1f %.1f %.1f", yaw,
-				 eye[0] + l[0], eye[1] + l[1], eye[2] + l[2], state, eye[0] + r[0], eye[1] + r[1], eye[2] + r[2] );
-	for ( i = 0; i < XR_NUM_HOLSTERS; i++ ) {
-		Q_strcat( buf, sizeof( buf ), va( " %.1f %.1f %.1f %.1f %d", eye[0] + hol[i][0], eye[1] + hol[i][1], eye[2] + hol[i][2],
-										  hol[i][3], (int)hol[i][4] ) );
-	}
+	Com_sprintf( buf, sizeof( buf ), "%.0f %.1f %.1f %.1f %d %.1f %.1f %.1f %.2f %.2f %.2f", yaw,
+				 eye[0] + l[0], eye[1] + l[1], eye[2] + l[2], state, eye[0] + r[0], eye[1] + r[1], eye[2] + r[2], gf[0], gf[1], gf[2] );
 	Cvar_Get( "vr_overlay", "", CVAR_TEMP );
 	Cvar_Set( "vr_overlay", buf );
+
+	// the holsters in a second cvar: a cvar's string is limited to 255 characters
+	buf[0] = 0;
+	for ( i = 0; i < XR_NUM_HOLSTERS; i++ ) {
+		Q_strcat( buf, sizeof( buf ), va( "%s%.0f %.0f %.0f %.1f %d", i ? " " : "", eye[0] + hol[i][0], eye[1] + hol[i][1], eye[2] + hol[i][2],
+										  hol[i][3], (int)hol[i][4] ) );
+	}
+	Cvar_Get( "vr_holsters", "", CVAR_TEMP );
+	Cvar_Set( "vr_holsters", buf );
 	wasSet = qtrue;
 }
 

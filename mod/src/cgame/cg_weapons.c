@@ -1916,13 +1916,75 @@ static void CG_VRFitModel( refEntity_t *re, float length, float headYaw, float p
 
 /*
 ==============
-CG_VRAddOverlay
+CG_VRBox
 
-VR: show where the hands and holsters are (vr_overlay, from the engine).  A glow on each hand, blue when open, yellow with
-the grip down, green holding the weapon.  At each holster, the weapon owned for it (the one in hand is in the hand), with a
-glow that wakes up as the right hand comes close and turns green when it is inside and a grab would take it.
+A solid box of one colour: centre c, half sizes along f (forward), l (left) and u (up).  Each face is added both ways round,
+so it shows whichever way the shader culls.
 ==============
 */
+static void CG_VRBox( const vec3_t c, const vec3_t f, const vec3_t l, const vec3_t u, float hf, float hl, float hu, const byte rgba[4] ) {
+	static const int quad[6][4] = { { 0, 1, 3, 2 }, { 4, 6, 7, 5 }, { 0, 4, 5, 1 }, { 2, 3, 7, 6 }, { 0, 2, 6, 4 }, { 1, 5, 7, 3 } };
+	vec3_t p[8];
+	int i, k;
+
+	for ( i = 0; i < 8; i++ ) {
+		float sf = ( i & 1 ) ? hf : -hf, sl = ( i & 2 ) ? hl : -hl, su = ( i & 4 ) ? hu : -hu;
+
+		VectorCopy( c, p[i] );
+		VectorMA( p[i], sf, f, p[i] );
+		VectorMA( p[i], sl, l, p[i] );
+		VectorMA( p[i], su, u, p[i] );
+	}
+	for ( i = 0; i < 6; i++ ) {
+		for ( k = 0; k < 2; k++ ) {
+			polyVert_t v[4];
+			int j;
+
+			for ( j = 0; j < 4; j++ ) {
+				int idx = quad[i][k ? 3 - j : j];
+
+				VectorCopy( p[idx], v[j].xyz );
+				v[j].st[0] = ( j == 1 || j == 2 ) ? 1.0f : 0.0f;
+				v[j].st[1] = ( j >= 2 ) ? 1.0f : 0.0f;
+				memcpy( v[j].modulate, rgba, 4 );
+			}
+			trap_R_AddPolyToScene( cgs.media.whiteShader, 4, v );
+		}
+	}
+}
+
+/*
+==============
+CG_VRMagazine
+
+A magazine: a dark steel box about as big as a pistol magazine, standing upright, with the brass of the top round.  "yaw" is
+the way the weapon faces.
+==============
+*/
+static void CG_VRMagazine( const vec3_t centre, float yaw, float size ) {
+	static const byte steel[4] = { 70, 74, 80, 255 }, brass[4] = { 205, 165, 70, 255 };
+	vec3_t f, l, u = { 0, 0, 1 }, top;
+
+	VectorSet( f, cos( DEG2RAD( yaw ) ), sin( DEG2RAD( yaw ) ), 0 );
+	VectorSet( l, -f[1], f[0], 0 );
+	CG_VRBox( centre, f, l, u, 1.5f * size, 0.6f * size, 2.8f * size, steel );
+	VectorMA( centre, 3.2f * size, u, top );
+	CG_VRBox( top, f, l, u, 1.2f * size, 0.45f * size, 0.5f * size, brass );
+}
+
+/*
+==============
+CG_VRAddOverlay
+
+VR: show where the hands and holsters are (vr_overlay and vr_holsters, from the engine).  A glow on each hand: blue open, yellow
+with the grip down, green holding the weapon.  At each holster, the weapon owned for it (the one in hand is in the hand), with a
+glow that wakes as the right hand comes close and turns green when a grab would take it.  Spare magazines on the belt while
+there is reserve ammo.  When the weapon wants a magazine, a ghost one floats below it where the left hand takes it; with one in the
+left hand, a glow marks the spot on the weapon to push it into.
+==============
+*/
+#define VR_HDR 11
+
 void CG_VRAddOverlay( void ) {
 	static const struct { float pitch, yaw, length; } pose[7] = {
 		{ 0, 0, 0 },
@@ -1933,36 +1995,59 @@ void CG_VRAddOverlay( void ) {
 		{ 0, 0, 6 },			// 5 syringe, pliers, smoke
 		{ 0, 0, 6 },			// 6 dynamite, medkit, ammo
 	};
-	char buf[512];
-	const char *p = buf;
-	float v[8 + 5 * 7];
-	int i, n = 0, state;
-	vec3_t right;
+	char buf[512], hbuf[512];
+	const char *p;
+	float v[VR_HDR], h[7 * 5];
+	int i, n, state, weap = 0, reserve = 0, perClip = 0, inClip = 0;
+	vec3_t right, left, gunFwd;
 	refEntity_t re;
+	qboolean pulseOn;
+	float pulse;
 
 	if ( !CG_VRHeld() || !cg.snap || cg.renderingThirdPerson ) {
 		return;
 	}
 	trap_Cvar_VariableStringBuffer( "vr_overlay", buf, sizeof( buf ) );
-	for ( n = 0; n < (int)( sizeof( v ) / sizeof( v[0] ) ) && p && *p; n++ ) {
+	trap_Cvar_VariableStringBuffer( "vr_holsters", hbuf, sizeof( hbuf ) );
+	for ( n = 0, p = buf; n < VR_HDR && p && *p; n++ ) {
 		v[n] = atof( p );
 		p = strchr( p, ' ' );
 		if ( p ) {
 			p++;
 		}
 	}
-	if ( n < (int)( sizeof( v ) / sizeof( v[0] ) ) ) {
+	if ( n < VR_HDR ) {
+		return;
+	}
+	for ( n = 0, p = hbuf; n < 7 * 5 && p && *p; n++ ) {
+		h[n] = atof( p );
+		p = strchr( p, ' ' );
+		if ( p ) {
+			p++;
+		}
+	}
+	if ( n < 7 * 5 ) {
 		return;
 	}
 	state = (int)v[4];
+	VectorSet( left, v[1], v[2], v[3] );
 	VectorSet( right, v[5], v[6], v[7] );
+	VectorSet( gunFwd, v[8], v[9], v[10] );
+	pulse = 0.5f + 0.5f * sin( cg.time * 0.008f );
+
+	weap = cg.snap->ps.weapon;
+	if ( weap > 0 && weap < WP_NUM_WEAPONS && ammoTable[weap].maxclip ) {
+		perClip = ammoTable[weap].maxclip;
+		reserve = cg.snap->ps.ammo[BG_FindAmmoForWeapon( weap )];
+		inClip = cg.snap->ps.ammoclip[BG_FindClipForWeapon( weap )];
+	}
 
 	// the hands
 	memset( &re, 0, sizeof( re ) );
 	re.reType = RT_SPRITE;
 	re.customShader = cgs.media.sparkFlareShader;
 	re.radius = 2.4f;
-	VectorSet( re.origin, v[1], v[2], v[3] );
+	VectorCopy( left, re.origin );
 	re.shaderRGBA[3] = 255;
 	if ( state == 2 ) {
 		re.shaderRGBA[1] = 255;
@@ -1973,23 +2058,6 @@ void CG_VRAddOverlay( void ) {
 	}
 	trap_R_AddRefEntityToScene( &re );
 
-	// a magazine taken from the pouch, carried in the left hand until it is in the weapon
-	if ( state == 3 ) {
-		static qhandle_t magModel;
-
-		if ( !magModel ) {
-			magModel = trap_R_RegisterModel( "models/powerups/ammo/am9mm_s.md3" );
-		}
-		if ( magModel ) {
-			memset( &re, 0, sizeof( re ) );
-			re.hModel = magModel;
-			VectorSet( re.origin, v[1], v[2], v[3] );
-			VectorCopy( re.origin, re.oldorigin );
-			CG_VRFitModel( &re, 6.0f, v[0], 0, 0, qtrue );		// the long side up, feed end toward the weapon
-			trap_R_AddRefEntityToScene( &re );
-		}
-	}
-
 	memset( &re, 0, sizeof( re ) );
 	re.reType = RT_SPRITE;
 	re.customShader = cgs.media.sparkFlareShader;
@@ -1999,51 +2067,70 @@ void CG_VRAddOverlay( void ) {
 	re.shaderRGBA[3] = 200;
 	trap_R_AddRefEntityToScene( &re );
 
+	// reloading: a magazine in the left hand, and where it goes
+	pulseOn = ( perClip && inClip < perClip && reserve > 0 && cg.snap->ps.weaponstate != WEAPON_RELOADING ) ? qtrue : qfalse;
+	if ( state == 3 ) {
+		vec3_t well;
+
+		CG_VRMagazine( left, atan2( gunFwd[1], gunFwd[0] ) * 180.0f / M_PI, 1.0f );
+
+		// the spot on the weapon: just in front of the right hand, pulsing
+		VectorMA( right, 3.0f, gunFwd, well );
+		well[2] -= 1.0f;
+		memset( &re, 0, sizeof( re ) );
+		re.reType = RT_SPRITE;
+		re.customShader = cgs.media.sparkFlareShader;
+		VectorCopy( well, re.origin );
+		re.radius = 4.0f + 3.0f * pulse;
+		re.shaderRGBA[1] = 255;
+		re.shaderRGBA[3] = 255;
+		trap_R_AddRefEntityToScene( &re );
+	} else if ( pulseOn && state != 2 ) {
+		// a ghost magazine where the left hand takes it: below the weapon
+		vec3_t spot;
+
+		VectorCopy( right, spot );
+		spot[2] -= 0.35f * 37.0f;
+		CG_VRMagazine( spot, atan2( gunFwd[1], gunFwd[0] ) * 180.0f / M_PI, 1.0f );
+		memset( &re, 0, sizeof( re ) );
+		re.reType = RT_SPRITE;
+		re.customShader = cgs.media.sparkFlareShader;
+		VectorCopy( spot, re.origin );
+		re.radius = 5.0f + 3.0f * pulse;
+		re.shaderRGBA[0] = 255; re.shaderRGBA[1] = 220;
+		re.shaderRGBA[3] = (byte)( 120 + 120 * pulse );
+		trap_R_AddRefEntityToScene( &re );
+	}
+
 	// the holsters
 	for ( i = 0; i < 7; i++ ) {
-		const float *h = &v[8 + 5 * i];
-		int bank = (int)h[4], k, w = 0;
-		float d, rad = h[3];
+		const float *hp = &h[5 * i];
+		int bank = (int)hp[4], k, w = 0;
+		float d, rad = hp[3];
 		vec3_t o, dv;
 
 		if ( bank < 1 || bank > 7 ) {
 			continue;
 		}
-		VectorSet( o, h[0], h[1], h[2] );
+		VectorSet( o, hp[0], hp[1], hp[2] );
 
 		// the magazines on the belt: only while the weapon in hand has reserve ammo, one for each full clip left (up to three)
 		if ( bank == 7 ) {
-			static qhandle_t beltMag;
-			int weap = cg.snap->ps.weapon, reserve, perClip, count;
+			int count;
 
-			if ( weap <= 0 || weap >= WP_NUM_WEAPONS || !ammoTable[weap].maxclip ) {
-				continue;
-			}
-			reserve = cg.snap->ps.ammo[BG_FindAmmoForWeapon( weap )];
-			perClip = ammoTable[weap].maxclip;
-			if ( reserve <= 0 ) {
+			if ( !perClip || reserve <= 0 ) {
 				continue;
 			}
 			count = ( reserve + perClip - 1 ) / perClip;
 			if ( count > 3 ) {
 				count = 3;
 			}
-			if ( !beltMag ) {
-				beltMag = trap_R_RegisterModel( "models/powerups/ammo/am9mm_s.md3" );
-			}
-			if ( beltMag ) {
-				float fx = cos( DEG2RAD( v[0] ) ), fy = sin( DEG2RAD( v[0] ) );
+			for ( k = 0; k < count; k++ ) {
+				float side = ( k - ( count - 1 ) * 0.5f ) * 2.2f, fx = cos( DEG2RAD( v[0] ) ), fy = sin( DEG2RAD( v[0] ) );
+				vec3_t at;
 
-				for ( k = 0; k < count; k++ ) {
-					float side = ( k - ( count - 1 ) * 0.5f ) * 3.0f;
-
-					memset( &re, 0, sizeof( re ) );
-					re.hModel = beltMag;
-					VectorSet( re.origin, o[0] - fy * side, o[1] + fx * side, o[2] );
-					VectorCopy( re.origin, re.oldorigin );
-					CG_VRFitModel( &re, 5.0f, v[0], 0, 0, qtrue );
-					trap_R_AddRefEntityToScene( &re );
-				}
+				VectorSet( at, o[0] - fy * side, o[1] + fx * side, o[2] );
+				CG_VRMagazine( at, v[0], 1.0f );
 			}
 			continue;
 		}

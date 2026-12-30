@@ -1541,7 +1541,7 @@ static void updateDrop( void )
 	}
 }
 
-qboolean XR_GetOverlay( float *headYawWorld, vec3_t left, vec3_t right, int *leftState, float hol[XR_NUM_HOLSTERS][5] )
+qboolean XR_GetOverlay( float *headYawWorld, vec3_t left, vec3_t right, vec3_t gunFwd, int *leftState, float hol[XR_NUM_HOLSTERS][5] )
 {
 	float upm = Cvar_Get( "vr_unitsPerMeter", "37", CVAR_ARCHIVE )->value, scale = Cvar_Get( "vr_pouchScale", "1", CVAR_ARCHIVE )->value;
 	float sy = sin( DEG2RAD( xr_bodyYaw ) ), cy = cos( DEG2RAD( xr_bodyYaw ) );
@@ -1578,6 +1578,7 @@ qboolean XR_GetOverlay( float *headYawWorld, vec3_t left, vec3_t right, int *lef
 	*headYawWorld = AngleNormalize180( headYaw + xr_bodyYaw );
 	VectorCopy( xr_offhand.offset, left );
 	VectorCopy( xr_hand.offset, right );
+	VectorCopy( xr_hand.axis[0], gunFwd );
 	*leftState = magHeld ? 3 : ( xr_gripped ? 2 : ( pad.squeeze[0] >= 0.6f ? 1 : 0 ) );
 	return qtrue;
 }

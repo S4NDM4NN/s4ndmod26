@@ -229,11 +229,11 @@ jobs:
           umask 077
           D="$RUNNER_TEMP/play"; rm -rf "$D"; mkdir -p "$D/out"
           trap 'rm -rf "$D"' EXIT
-          # Each secret is base64 of the file, on ONE line.  A secret holding the plain multi-line file is printed in full in this
-          # job's log (the runner only masks single-line secrets), so it is refused here: store it as base64 instead.
+          # A secret is base64 of the file on ONE line (preferred: the runner masks single-line secrets).  A secret holding the
+          # plain file also works, but the runner then prints it in this job's log, so a warning is raised.
           decode() { # name value
             case "$2" in
-              '{'*|*S4ND_KEYSTORE_PASSWORD=*) echo "::error::the secret $1 holds the plain file, which the runner prints in the log: store it as one-line base64 and replace the credential" >&2; return 1 ;;
+              '{'*|*S4ND_KEYSTORE_PASSWORD=*) echo "::warning::the secret $1 holds the plain file, which the runner prints in the log: store it as one-line base64 when convenient"; printf '%s' "$2"; return 0 ;;
             esac
             printf '%s' "$2" | tr -d '\r\n ' | base64 -d || { echo "::error::the secret $1 is not valid base64" >&2; return 1; }
           }

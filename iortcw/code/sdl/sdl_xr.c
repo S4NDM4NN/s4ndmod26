@@ -980,6 +980,8 @@ qboolean XR_WorldReady( void )
 	return frameOpen && viewsValid && frameWorld && tgtEye[0].acquired && tgtEye[1].acquired;
 }
 
+static qboolean binocRaised;	// the left hand is up at the eyes with the grip held: the binoculars are up
+
 /*
 ==================
 XR_ApplyAim
@@ -1010,9 +1012,11 @@ void XR_ApplyAim( float *viewangles, float yawBefore, float deltaYaw, float delt
 
 	// where the barrel points, in tracking space: the controller's own axes (forward is -Z, left is -X, up is +Y),
 	// weighted by the barrel's direction in the controller's frame (straight ahead unless the weapon model says otherwise)
-	quatAxes( &pad.aim[1].orientation, rr );
+	// with the binoculars up, the aim is where the binoculars look (the left hand's forward), so a fire mission
+	// ("fire for effect": the trigger while zoomed) lands where the lens is pointed, not where the gun hand is
+	quatAxes( &pad.aim[binocRaised ? 0 : 1].orientation, rr );
 	for( k = 0; k < 3; k++ )
-		fv[k] = xr_barrel[0] * -rr[2][k] + xr_barrel[1] * -rr[0][k] + xr_barrel[2] * rr[1][k];
+		fv[k] = binocRaised ? -rr[2][k] : xr_barrel[0] * -rr[2][k] + xr_barrel[1] * -rr[0][k] + xr_barrel[2] * rr[1][k];
 	toGame( fv, g );
 	aimYaw = RAD2DEG( atan2( g[1], g[0] ) );
 	aimPitch = -RAD2DEG( asin( Com_Clamp( -1.0f, 1.0f, g[2] ) ) );
@@ -1303,7 +1307,6 @@ static const struct { float fwd, left, up, r; int bank; const char *name; } hols
 #define NUM_HOLSTERS ( (int)( sizeof( holster ) / sizeof( holster[0] ) ) )
 
 static qboolean magHeld;		// the left hand is carrying a magazine to the weapon
-static qboolean binocRaised;	// the left hand is up at the eyes with the grip held: the binoculars are up
 qboolean xr_gunRaised;			// the weapon hand is up at the eye, pointing the way the head looks: aiming down it
 
 // where the left hand takes a magazine: beside and a little below the weapon hand (head frame: forward, left, up, in

@@ -251,6 +251,7 @@
       /* beside Use: the left thumb scopes in, the right one fires; only one of the two ever shows */
       #touchControls #tcScope, #touchControls #tcBinoc { right: auto; left: calc(28vmin + var(--tcBtn) * 1.04); bottom: 61vmin; transform: translate(var(--bdx, 0px), var(--bdy, 0px)) scale(var(--bs, 1)) translate(-50%, 50%); display: none; }
       #touchControls #tcScope.show, #touchControls #tcBinoc.show { display: block; }
+      #touchControls.editing #tcBinoc { display: none; }   /* (while editing one button, Scope with both labels, stands for the pair; Binoc would sit on top of it) */
       #touchControls #tcSet { right: auto; left: calc(12px + (var(--tcBtn) * 0.8 + 10px) * 3); top: 12px; bottom: auto; transform: translate(var(--bdx, 0px), var(--bdy, 0px)) scale(var(--bs, 1)); }
       /* the touch settings panel (command `touchsettings`, the Set button): big sliders over the live controls */
       #touchPanel { position: fixed; top: 0; left: 0; right: 0; bottom: 0; z-index: 96; display: none; align-items: center; justify-content: center;

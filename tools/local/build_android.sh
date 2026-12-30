@@ -47,6 +47,29 @@ case "${1:-modules}" in
   # Debug APK: android/ project + SDL's Java glue + the libs from the 'modules' and 'client' steps.
   A=$S/apk; rm -rf $A; mkdir -p $A && cp -r $R/android/. $A/
   cp -r $S/src/SDL2-2.30.9/android-project/app/src/main/java/org $A/app/src/main/java/
+  # The soft keyboard's own action key (the check mark on the headset's keyboard, "Send"/"Done" on a phone's) should
+  # press Return in the game, not just close the keyboard: ask for a Send action, and for a single-line field (a multi-line
+  # field makes the action key a newline, which the game doesn't use).
+  SA=$A/app/src/main/java/org/libsdl/app/SDLActivity.java
+  sed -i 's/outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI |/outAttrs.imeOptions = EditorInfo.IME_ACTION_SEND | EditorInfo.IME_FLAG_NO_EXTRACT_UI |/; s/InputType.TYPE_TEXT_FLAG_MULTI_LINE;/InputType.TYPE_TEXT_VARIATION_NORMAL;/' $SA
+  # ...and the action key itself (the check mark / send arrow) is pressed as Return straight into the game, and closes the
+  # keyboard.  (Plain sed and a snippet file: the Android image has no python.)
+  cat > $A/ime_action.java <<'JAVA'
+
+    @Override
+    public boolean performEditorAction(int actionCode) {
+        SDLActivity.onNativeKeyDown(KeyEvent.KEYCODE_ENTER);
+        SDLActivity.onNativeKeyUp(KeyEvent.KEYCODE_ENTER);
+        if (SDLActivity.mTextEdit != null) {
+            InputMethodManager imm = (InputMethodManager) SDL.getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
+            imm.hideSoftInputFromWindow(SDLActivity.mTextEdit.getWindowToken(), 0);
+            SDLActivity.mScreenKeyboardShown = false;
+        }
+        return true;
+    }
+JAVA
+  sed -i '/protected String mCommittedText = "";/r '$A/ime_action.java $SA
+  grep -q IME_ACTION_SEND $SA && grep -q TYPE_TEXT_VARIATION_NORMAL $SA && grep -q performEditorAction $SA || { echo "SDL keyboard patch did not apply"; exit 1; }
   cp -r $S/src/SDL2-2.30.9/android-project/app/src/main/res/mipmap* $A/app/src/main/res/
   cp -r $R/android/app/src/main/res/mipmap* $A/app/src/main/res/      # the S4NDMoD icon replaces SDL's default
   cp -r $S/src/SDL2-2.30.9/android-project/gradle $S/src/SDL2-2.30.9/android-project/gradlew $A/

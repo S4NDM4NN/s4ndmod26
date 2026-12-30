@@ -1524,7 +1524,20 @@ static void IN_JoyMove( void )
 			if( XR_GetPointer( &u, &v ) )
 				IN_SetMenuCursorPx( (int)( u * cls.glconfig.vidWidth ), (int)( v * cls.glconfig.vidHeight ) );
 			if( trig != trigWas )
-				Com_QueueEvent( in_eventTime, SE_KEY, K_MOUSE1, trig, 0, NULL );
+			{
+				static qboolean kbPress = qfalse;
+
+				if( trig && cl_vrKeyboard && CL_VRKeyboardClick( Cvar_VariableValue( "cl_menuAbsX" ), Cvar_VariableValue( "cl_menuAbsY" ) ) )
+				{
+					// a key of the on-screen keyboard: not a click on the menu behind it
+					kbPress = qtrue;
+					XR_Haptic( 1, 0.2f, 0.03f );
+				}
+				else if( !trig && kbPress )
+					kbPress = qfalse;
+				else
+					Com_QueueEvent( in_eventTime, SE_KEY, K_MOUSE1, trig, 0, NULL );
+			}
 		}
 		trigWas = trig;
 		IN_GamepadMove( );
@@ -2023,8 +2036,18 @@ void IN_Frame( void )
 			( Key_GetCatcher( ) & ( KEYCATCH_CONSOLE | KEYCATCH_MESSAGE ) );
 		if ( wantText != textInput ) {
 			textInput = wantText;
-			if ( wantText ) SDL_StartTextInput( ); else SDL_StopTextInput( );
+			if ( wantText ) {
+				// a real-sized box for the text input (the default is one pixel, which the headset's keyboard may not accept)
+				SDL_Rect r;
+				r.x = cls.glconfig.vidWidth / 4;
+				r.y = cls.glconfig.vidHeight / 2;
+				r.w = cls.glconfig.vidWidth / 2;
+				r.h = 80;
+				SDL_SetTextInputRect( &r );
+				SDL_StartTextInput( );
+			} else SDL_StopTextInput( );
 		}
+		cl_vrKeyboard = ( wantText && XR_Active( ) && Cvar_Get( "vr_ownKeyboard", "0", CVAR_ARCHIVE )->integer ) ? 1 : 0;		// the headset has no system keyboard: the game draws one
 	}
 #endif
 

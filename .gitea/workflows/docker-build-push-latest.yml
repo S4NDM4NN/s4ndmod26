@@ -212,7 +212,7 @@ jobs:
       # Never for pull requests: the upload key and the Play service account must not be readable by PR code.  Skipped
       # when the game was not rebuilt (nothing new to ship) or the secrets are not set.
       - name: Build and upload the Android bundle to Google Play (internal testing)
-        if: gitea.event_name == 'push' && env.BUILD_GAME == '1'
+        if: gitea.event_name == 'push' && (env.BUILD_GAME == '1' || contains(github.event.head_commit.message, '[publish]'))
         # All three secrets are base64 of the file, on ONE line: the runner masks a secret in the log only when it is a
         # single line, and it prints the env of every step (a multi-line secret here was printed in full).
         # (the secrets are found under either name: with or without the _B64 ending; their values are base64 either way)
@@ -229,9 +229,17 @@ jobs:
           umask 077
           D="$RUNNER_TEMP/play"; rm -rf "$D"; mkdir -p "$D/out"
           trap 'rm -rf "$D"' EXIT
-          printf '%s' "$ANDROID_UPLOAD_KEYSTORE_B64" | tr -d '\r\n ' | base64 -d > "$D/upload.jks"
-          printf '%s' "$ANDROID_UPLOAD_KEY_ENV_B64" | tr -d '\r\n ' | base64 -d > "$D/upload.env"
-          printf '%s' "$PLAY_SERVICE_ACCOUNT_JSON_B64" | tr -d '\r\n ' | base64 -d > "$D/service-account.json"
+          # base64 of the file (the way they should be stored); the two text files are also taken as they are, should the
+          # secret hold the file itself (the runner masks a secret in the log either way)
+          decode() { # name value kind
+            case "$3:$2" in
+              json:'{'*|env:*S4ND_KEYSTORE_PASSWORD=*) printf '%s\n' "$2" ;;
+              *) printf '%s' "$2" | tr -d '\r\n ' | base64 -d || { echo "::error::the secret $1 is not valid base64 (and not the plain file)" >&2; return 1; } ;;
+            esac
+          }
+          decode ANDROID_UPLOAD_KEYSTORE "$ANDROID_UPLOAD_KEYSTORE_B64" bin > "$D/upload.jks"
+          decode ANDROID_UPLOAD_KEY_ENV "$ANDROID_UPLOAD_KEY_ENV_B64" env > "$D/upload.env"
+          decode PLAY_SERVICE_ACCOUNT_JSON "$PLAY_SERVICE_ACCOUNT_JSON_B64" json > "$D/service-account.json"
           # belt and braces: mask the decoded values too, should anything echo them
           while IFS='=' read -r k v; do
             v="${v%$'\r'}"
@@ -253,7 +261,7 @@ jobs:
       # the store is a separate step: tools/ci/meta-publish.sh promote).  Needs the Play step to have built it, so it
       # is skipped with it, and when the Meta secrets are not set.
       - name: Upload the Quest build to Meta (alpha channel)
-        if: gitea.event_name == 'push' && env.BUILD_GAME == '1'
+        if: gitea.event_name == 'push' && (env.BUILD_GAME == '1' || contains(github.event.head_commit.message, '[publish]'))
         env:
           META_APP_ID: ${{ secrets.META_APP_ID }}
           META_APP_SECRET: ${{ secrets.META_APP_SECRET }}
